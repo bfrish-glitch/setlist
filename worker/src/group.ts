@@ -351,7 +351,8 @@ export class Group extends DurableObject<GroupEnv> {
   }
 
   /** "This Week is up" text for a finished run. */
-  private runMessage(kind: RunKind, picks: { artist: string }[]) {
+  private runMessage(kind: RunKind, all: { artist: string; backup?: boolean }[]) {
+    const picks = all.filter((p) => !p.backup);
     const bands = [...new Set(picks.map((p) => p.artist))];
     const list = bands.slice(0, 3).join(', ') + (bands.length > 3 ? ' & more' : '');
     return kind === 'discovery'

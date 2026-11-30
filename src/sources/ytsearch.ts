@@ -113,8 +113,9 @@ export async function findSongVideo(artist: string, song: string | null | undefi
 }
 
 /** Services anyone can play without an account. */
-const FREE = new Set(['relisten', 'archive', 'youtube']);
-export const hasFreeSource = (t: Track) => FREE.has(t.source) || (t.alts ?? []).some((a) => FREE.has(a.source));
+
+export { hasFreeSource } from '../weekly/select';
+import { hasFreeSource } from '../weekly/select';
 
 /**
  * If a song only plays for people with a paid login (nugs/Spotify), look for

@@ -7,6 +7,7 @@ import {
   publishWeek,
   resolveWeeklyPick,
   songsFor,
+  choosePicks,
   runName,
   weeklyApi,
   type DiscoveryConfig,
@@ -328,7 +329,9 @@ function RunSummary({ run, owner, model, onReview }: { run: WeeklyRun; owner: bo
       ? `Researching… started ${when(run.startedAt)}`
       : run.status === 'error'
         ? `Last run failed (${when(run.startedAt)})`
-        : `${run.status === 'published' ? 'Published' : 'Ready'}: ${run.picks.length} picks · ${when(run.finishedAt)}`;
+        : `${run.status === 'published' ? 'Published' : 'Ready'}: ${run.picks.filter((p) => !p.backup).length} picks${
+            run.picks.some((p) => p.backup) ? ` + ${run.picks.filter((p) => p.backup).length} backups` : ''
+          } · ${when(run.finishedAt)}`;
   return (
     <div className="run">
       <div className="run-head">
@@ -352,15 +355,16 @@ function RunSummary({ run, owner, model, onReview }: { run: WeeklyRun; owner: bo
       {open && (
         <ul className="run-picks">
           {run.picks.map((p, i) => (
-            <li key={i}>
+            <li key={i} className={p.backup ? 'backup' : ''}>
+              {p.backup && <span className="sub">Backup · </span>}
               <b>{p.artist}</b>
               {p.date ? ` · ${p.date}` : ''}
-              {p.highlight ? ` · ★ ${p.highlight}` : ''}
+              {p.segment && p.segment.length > 1 ? ` · ★ ${p.segment.join(' > ')}` : p.highlight ? ` · ★ ${p.highlight}` : ''}
               <div className="sub wrap">{p.why}</div>
               {p.caveats && <div className="sub wrap">Caveat: {p.caveats}</div>}
             </li>
           ))}
-          {run.missed.length > 0 && <li className="warn">Couldn’t find a playable source: {run.missed.join(', ')}</li>}
+          {run.missed.length > 0 && <li className="warn">Left out (backups filled in where possible): {run.missed.join(', ')}</li>}
           {(run.dropped?.length ?? 0) > 0 && (
             <li className="sub wrap">
               <b>Left out by your settings:</b>
@@ -444,7 +448,7 @@ function ReviewSheet({ run, onClose }: { run: WeeklyRun; onClose: (msg?: string)
         const r = await resolveWeeklyPick(p).catch(() => null);
         const label = `${p.artist}${p.date ? ` · ${p.date}` : ''}`;
         if (r?.status !== 'ok') return { label, tracks: [], error: r?.error ?? 'Not found' };
-        return { label, tracks: await Promise.all(songsFor(r).map((t) => ensureFreeSource(t))) };
+        return { label, tracks: await Promise.all(songsFor(r, p).map((t) => ensureFreeSource(t))) };
       }),
     ).then((x) => alive && setRows(x));
     return () => {
@@ -452,8 +456,10 @@ function ReviewSheet({ run, onClose }: { run: WeeklyRun; onClose: (msg?: string)
     };
   }, [run.id]);
 
-  const tracks = rows?.flatMap((r) => r.tracks) ?? [];
-  const missed = rows?.filter((r) => !r.tracks.length).map((r) => r.label) ?? [];
+  // Same rule as auto-publish: playable picks first, backups fill the gaps.
+  const chosen = rows ? choosePicks(run.picks, rows.map((r) => r.tracks)) : [];
+  const tracks = chosen.flatMap((i) => rows![i].tracks);
+  const missed = rows?.filter((_r, i) => !run.picks[i].backup && !chosen.includes(i)).map((r) => r.label) ?? [];
 
   return (
     <div className="sheet-backdrop" onClick={() => !busy && onClose()}>
@@ -462,7 +468,11 @@ function ReviewSheet({ run, onClose }: { run: WeeklyRun; onClose: (msg?: string)
         {!rows && <div className="empty">Finding every pick…</div>}
         {rows?.map((r, i) => (
           <div key={i}>
-            <div className="set-name">{r.label}</div>
+            <div className="set-name">
+              {run.picks[i].backup ? 'Backup · ' : ''}
+              {r.label}
+              {!chosen.includes(i) ? (run.picks[i].backup ? ' · not needed' : ' · left out') : ''}
+            </div>
             {r.error ? (
               <div className="warn pad">{r.error}</div>
             ) : (

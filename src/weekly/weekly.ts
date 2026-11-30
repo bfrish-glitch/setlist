@@ -1,4 +1,6 @@
-import { bestJamIndex } from '../resolve/text';
+import { bestJamIndex, isNonSong } from '../resolve/text';
+import { choosePicks, segmentRange } from './select';
+export { choosePicks, segmentRange };
 import { api, group } from '../group/group';
 import { playlists } from '../store/playlists';
 import { resolvePick, type Pick } from '../resolve/resolve';
@@ -22,6 +24,10 @@ export interface WeeklyPick {
   why: string;
   links: string[];
   caveats?: string | null;
+  /** The praised segue run, in setlist order. */
+  segment?: string[] | null;
+  /** Ranked backup, used only when a main pick has no free recording. */
+  backup?: boolean;
 }
 
 export interface WeeklyConfig {
@@ -165,12 +171,21 @@ export async function resolveWeeklyPick(p: WeeklyPick): Promise<Pick> {
 
 const longestIndex = (p: Pick) => bestJamIndex(p.tracks);
 
-/** One song per pick: the named highlight, else the longest track; the curator's reason as the note. */
-export function songsFor(p: Pick): Track[] {
+/**
+ * The songs for one pick: the praised segue run when there is one, else the named
+ * highlight, else the longest real song. The curator's reason rides on the first.
+ */
+export function songsFor(p: Pick, w?: WeeklyPick): Track[] {
   if (p.status !== 'ok' || !p.tracks.length) return [];
+  const note = p.note ?? undefined;
+  const range = p.single ? null : segmentRange(p.tracks, w?.segment);
+  if (range) {
+    const run = p.tracks.slice(range[0], range[1] + 1).filter((t) => !isNonSong(t.title));
+    return run.map((t, i) => (i === 0 ? { ...t, note: note ?? t.note } : { ...t, note: `Continues the ${w!.segment!.join(' > ')} run.` }));
+  }
   const i = p.single ? 0 : (p.focus ?? longestIndex(p));
   const t = p.tracks[i];
-  return t ? [{ ...t, note: p.note ?? t.note }] : [];
+  return t ? [{ ...t, note: note ?? t.note }] : [];
 }
 
 const shortDate = (at: number) => new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' });
@@ -202,10 +217,19 @@ async function publishOne(run: WeeklyRun, onProgress?: (msg: string) => void): P
   onProgress?.(`Building ${runName(run)}…`);
   const resolved = await Promise.all(run.picks.map((p) => resolveWeeklyPick(p).catch(() => null)));
   // Songs only on nugs/Spotify get a YouTube backup so everyone can play them.
-  const tracks = await Promise.all(resolved.flatMap((r) => (r ? songsFor(r) : [])).map((t) => ensureFreeSource(t)));
-  const missed = run.picks
-    .filter((_, i) => resolved[i]?.status !== 'ok')
-    .map((p) => `${p.artist}${p.date ? ` ${p.date}` : p.highlight ? ` (${p.highlight})` : ''}`);
+  const built = await Promise.all(
+    run.picks.map((p, i) => {
+      const r = resolved[i];
+      return r && r.status === 'ok' ? Promise.all(songsFor(r, p).map((t) => ensureFreeSource(t))) : Promise.resolve([] as Track[]);
+    }),
+  );
+  const chosen = choosePicks(run.picks, built);
+  const tracks = chosen.flatMap((i) => built[i]);
+  const missed = run.picks.flatMap((p, i) =>
+    p.backup || chosen.includes(i)
+      ? []
+      : [`${p.artist}${p.date ? ` ${p.date}` : p.highlight ? ` (${p.highlight})` : ''}${built[i].length ? ' (no free recording yet)' : ''}`],
+  );
   if (!tracks.length) return null;
   const p = await publishWeek(run, tracks, missed);
   return `${p.name} is up: ${tracks.length} songs${missed.length ? ` (${missed.length} couldn’t be found)` : ''}`;

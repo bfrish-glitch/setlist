@@ -98,7 +98,7 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
     <>
       <WeekHeader
         title={isLatest ? 'This Week' : week.name.replace(/^Week of /, '')}
-        sub={`${week.name} · ${week.tracks.length} jam${week.tracks.length === 1 ? '' : 's'}${total ? ` · ${fmt(total)}` : ''}`}
+        sub={`${week.name} · ${week.tracks.length} song${week.tracks.length === 1 ? "" : "s"}${total ? ` · ${fmt(total)}` : ''}`}
       />
       <button className="play-side" disabled={!week.tracks.length} onClick={() => player.playQueue(week.tracks, 0)}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -148,7 +148,7 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
                   <span className="track-text">
                     <span className="title">{w.id === weeks[0].id ? `This week · ${w.name}` : w.name}</span>
                     <span className="sub">
-                      {w.tracks.length} jam{w.tracks.length === 1 ? "" : "s"} · {w.tracks.map((t) => t.artist).filter((a, i, arr) => arr.indexOf(a) === i).slice(0, 3).join(', ')}
+                      {w.tracks.length} song{w.tracks.length === 1 ? "" : "s"} · {w.tracks.map((t) => t.artist).filter((a, i, arr) => arr.indexOf(a) === i).slice(0, 3).join(', ')}
                     </span>
                   </span>
                 </button>

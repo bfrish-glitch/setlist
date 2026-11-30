@@ -39,7 +39,9 @@ const same = (a: string, b: string) => {
 };
 
 /** How a test run did against your ratings. */
-export function scoreRun(run: WeeklyRun, shows: RefShow[]) {
+export function scoreRun(all: WeeklyRun, shows: RefShow[]) {
+  // Backups only fill gaps when a pick has no tape yet; score the main picks.
+  const run = { ...all, picks: all.picks.filter((p) => !p.backup) };
   // A co-billed pick can match several rated rows; it counts as the best of them.
   const ratingOf = (p: { artist: string; date: string | null }) => {
     const rs = shows.filter((s) => s.date === p.date && same(s.artist, p.artist) && s.rating !== null).map((s) => s.rating as number);

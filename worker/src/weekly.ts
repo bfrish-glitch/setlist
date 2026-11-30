@@ -41,7 +41,14 @@ export interface WeeklyPick {
   why: string;
   links: string[];
   caveats?: string | null;
+  /** The praised segue run, in setlist order (e.g. Moby > POP > Creatures > The Old Man's Boat). */
+  segment?: string[] | null;
+  /** Ranked backup: used only if a main pick has no free recording yet. */
+  backup?: boolean;
 }
+
+/** Backups the run returns after its main picks. */
+export const BACKUPS = 4;
 
 export const DEFAULT_PROMPT_V1 = `Today is {{today}}. You are curating a weekly listen list of standout live music for a small group of friends.
 
@@ -175,7 +182,7 @@ Also report every candidate show you looked at in "considered", with picked or p
 
 Do not repeat these shows from previous weeks: {{already}}`;
 
-export const DEFAULT_PROMPT = `Today is {{today}}. Curate a weekly listen list of the best live jam-band and bluegrass/jamgrass performances played between {{windowStart}} and {{today}} (inclusive). Nothing outside that window.
+export const DEFAULT_PROMPT_V7 = `Today is {{today}}. Curate a weekly listen list of the best live jam-band and bluegrass/jamgrass performances played between {{windowStart}} and {{today}} (inclusive). Nothing outside that window.
 
 Below is a CANDIDATE LIST gathered automatically this morning: recap and review headlines from music sites, and the shows watchlist bands played (from tape archives). Treat every show it mentions as a candidate. It can miss things, so you may add shows you find yourself.
 
@@ -199,14 +206,38 @@ Also report every candidate show you looked at in "considered", with picked or p
 
 Do not repeat these shows from previous weeks: {{already}}`;
 
+export const DEFAULT_PROMPT = `Today is {{today}}. Curate a weekly listen list of the best live jam-band and bluegrass/jamgrass performances played between {{windowStart}} and {{today}} (inclusive). Nothing outside that window.
+
+Below is a CANDIDATE LIST gathered automatically this morning: recap and review headlines from music sites, and the shows watchlist bands played (from tape archives). Treat every show it mentions as a candidate. It can miss things, so you may add shows you find yourself.
+
+{{candidates}}
+
+BUDGET: at most 6 web searches and 8 page fetches.
+
+STEP 1: From the candidate list, write down every distinct show in the window (artist + date + city). Headlines usually name the band and city; use the shows list or the article to pin the date. Don't drop a show just because only a headline mentions it.
+
+STEP 2: Read the most promising coverage. Fetch up to 6 recap/review pages from the list (prefer ones that single out a jam or call a show a standout), plus https://elgoose.net/reviews/ if Goose played and https://phish.net/ if Phish or Trey Anastasio Band played. Use searches only to find fan or critical takes on your top candidates, and to check watchlist bands with no coverage at all: {{watchlist}}.
+
+STEP 3: Score each candidate.
+Strong: 2+ independent sources praise the same show or jam; fan reviews say "best of tour"; a reviewer singles out a jam over about 18 minutes; jam-chart inclusion; a big guest sit-in that reviewers rave about.
+Medium: notable segues or sandwiches, a bust-out after a gap of more than about 100 shows, a debut, a meaningful guest.
+Weak: one descriptive press recap, band PR, livestream promotion.
+Negative: "flat", "sloppy", "choppy", "lacked direction", "didn't go deep", "cover-heavy", a cut set. Downgrade the show, or use only its praised segment.
+
+STEP 4: Aim for {{picks}} picks. Fill the list in this order: strong, then medium, then solid shows backed by one good recap, then [curio] picks: shows with no written recap yet but a real signal (fan raves, a big guest sit-in, a debut or long bust-out, a notable segue on the setlist). "No recap found" alone is not a reason to pass while you're under the target; only pass on shows people panned or that have no signal at all. Every pick needs a highlight song whenever a setlist or recap exists: the specific jam the sources praise, or, if they praise the whole show, its standout jam from the setlist (never a set break, tuning or banter). Set highlight to null only when no setlist is published yet. When the praise is for a segue run (for example Moby > POP > Creatures > The Old Man's Boat), set segment to the whole run in setlist order and highlight to its centerpiece; the app plays the full run. Rules: at most {{maxPerBand}} per band{{bandLimits}}; a band limited to 1 only makes the list with a [consensus] show (otherwise leave it off); at least 1 bluegrass/jamgrass pick when one qualifies; and up to {{newArtists}} emerging artist backed by two sources. For each pick name ONE highlight song (the specific jam the sources praise), explain why in one or two sentences crediting the sources, note any critical remarks as caveats, include the best review URL, and name the likely listen source (nugs/LivePhish, archive.org/Relisten, phish.in, tapes.kglw.net, YouTube, Bandcamp). Start the why with the strength in brackets: [consensus], [solid] or [curio]. After your {{picks}} picks, add up to 4 BACKUP picks in ranked order (same rules). The app swaps in a backup when a pick has no recording anyone can play yet. Shows in the SHOWS list above already have a tape up; shows from the last 2 or 3 days often don't, so when two shows are close calls, prefer the one with a tape. Don't spend searches verifying listen links. Never include a show people panned.
+
+Also report every candidate show you looked at in "considered", with picked or passed and a few words on why.
+
+Do not repeat these shows from previous weeks: {{already}}`;
+
 const OUTPUT_RULES = `
 
 When you're done researching, reply with ONLY a JSON object inside <picks></picks> tags, no other text, in exactly this shape:
-<picks>{"picks":[{"kind":"show","artist":"Phish","date":"2026-10-06","venue":"Allianz Amphitheater, Richmond, VA","highlight":"Life Saving Gun","why":"One or two sentences on why it stands out, crediting sources.","caveats":"Any critical remarks, or null","links":["https://listen-link-if-known","https://best-review-link"]},{"kind":"new_artist","artist":"Band Name","date":null,"venue":null,"highlight":"Song title or null","why":"Why they fit.","caveats":null,"links":["https://youtube-or-bandcamp-link"]}]}</picks>
+<picks>{"picks":[{"kind":"show","artist":"Phish","date":"2026-10-06","venue":"Allianz Amphitheater, Richmond, VA","highlight":"Life Saving Gun","segment":["Carini","Life Saving Gun","Ghost"],"why":"One or two sentences on why it stands out, crediting sources.","caveats":"Any critical remarks, or null","links":["https://listen-link-if-known","https://best-review-link"]},{"kind":"new_artist","artist":"Band Name","date":null,"venue":null,"highlight":"Song title or null","why":"Why they fit.","caveats":null,"links":["https://youtube-or-bandcamp-link"]}]}</picks>
 Then, after the picks list but inside the same JSON object, add "considered":[{"artist":"Goose","date":"2026-11-19","decision":"passed","reason":"Goose limit: 11/20 had stronger reviews"}] covering every candidate show you evaluated (picked or passed), at most 30.
-Rules: date is YYYY-MM-DD or null; highlight is the exact song title as it appears on setlists, or null; put the most directly playable link first, then the review link.`;
+Rules: date is YYYY-MM-DD or null; highlight is the exact song title as it appears on setlists, or null; segment is the praised segue run in setlist order when the jam is a run of songs (A > B > C), otherwise null; list your backups after your main picks, in ranked order; put the most directly playable link first, then the review link.`;
 
-export const PROMPT_VERSION = 7;
+export const PROMPT_VERSION = 8;
 
 export const DEFAULT_CONFIG: WeeklyConfig = {
   enabled: true,
@@ -241,7 +272,7 @@ export function upgradeConfig(saved: Partial<WeeklyConfig> & { bands?: string[];
   const cfg = { ...DEFAULT_CONFIG, ...saved } as WeeklyConfig & { bands?: string[]; showsPerBand?: number };
   if (!saved.promptVersion || saved.promptVersion < PROMPT_VERSION) {
     // Keep a prompt the owner wrote themselves; replace an untouched old default.
-    if (!saved.prompt || saved.prompt === DEFAULT_PROMPT_V1 || saved.prompt === DEFAULT_PROMPT_V2 || saved.prompt === DEFAULT_PROMPT_V3 || saved.prompt === DEFAULT_PROMPT_V4 || saved.prompt === DEFAULT_PROMPT_V5 || saved.prompt === DEFAULT_PROMPT_V6) cfg.prompt = DEFAULT_PROMPT;
+    if (!saved.prompt || saved.prompt === DEFAULT_PROMPT_V1 || saved.prompt === DEFAULT_PROMPT_V2 || saved.prompt === DEFAULT_PROMPT_V3 || saved.prompt === DEFAULT_PROMPT_V4 || saved.prompt === DEFAULT_PROMPT_V5 || saved.prompt === DEFAULT_PROMPT_V6 || saved.prompt === DEFAULT_PROMPT_V7) cfg.prompt = DEFAULT_PROMPT;
     // Side B handles new artists now; don't double up on Mondays.
     if ((saved.promptVersion ?? 0) < 3) cfg.newArtists = 0;
     cfg.promptVersion = PROMPT_VERSION;
@@ -395,8 +426,8 @@ export function enforce(picks: WeeklyPick[], cfg: WeeklyConfig, now = Date.now()
   const out: WeeklyPick[] = [];
   const drop = (p: WeeklyPick, reason: string) => dropped.push({ artist: p.artist, date: p.date, highlight: p.highlight, reason });
   for (const p of picks) {
-    if (out.length >= cfg.picks) {
-      drop(p, `over the ${cfg.picks}-jam limit`);
+    if (out.length >= cfg.picks + BACKUPS) {
+      drop(p, `over the ${cfg.picks}-jam limit plus ${BACKUPS} backups`);
       continue;
     }
     if (p.kind === 'show' && p.date && (p.date < start || p.date > end)) {
@@ -417,7 +448,7 @@ export function enforce(picks: WeeklyPick[], cfg: WeeklyConfig, now = Date.now()
       continue;
     }
     used.set(k, (used.get(k) ?? 0) + 1);
-    out.push(p);
+    out.push({ ...p, backup: out.length >= cfg.picks });
   }
   return out;
 }
@@ -518,6 +549,9 @@ export async function curate(
       why: String(p.why ?? '').slice(0, 600),
       links: (Array.isArray(p.links) ? p.links : []).map(String).filter((l) => /^https?:\/\//.test(l)).slice(0, 5),
       caveats: p.caveats ? String(p.caveats).slice(0, 400) : null,
+      segment: Array.isArray(p.segment)
+        ? p.segment.map((x) => String(x).slice(0, 120)).filter(Boolean).slice(0, 6)
+        : null,
     }))
     .filter((p) => p.artist);
   const dropped: Dropped[] = [];
