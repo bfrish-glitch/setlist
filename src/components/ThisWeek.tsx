@@ -11,6 +11,7 @@ import { CommentsSheet, SocialBar } from './Social';
 import { MissedSheet } from './Missed';
 import { SetupCard } from './SetupCard';
 import { SwapSheet } from './SwapSheet';
+import { favorites } from '../social/favorites';
 
 /** Ticket-stub colors, cycled down the list: cream, peach, lavender, mint. */
 const STUBS = [
@@ -59,6 +60,8 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
   const [commentsFor, setCommentsFor] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
   const [swapKey, setSwapKey] = useState<string | null>(null);
+  const [favMode, setFavMode] = useState<'all' | 'mine'>('all');
+  const [favOpen, setFavOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const week: Playlist | undefined = weeks.find((w) => w.id === pickedId) ?? weeks[0];
   const nowKey = queue[index]?.key;
@@ -96,7 +99,9 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
   const isLatest = week.id === weeks[0]?.id;
   // Side B (new bands) shows with the latest week only.
   const sideB = isLatest ? sideBs[0] : undefined;
-  const commentTrack = [...week.tracks, ...(sideB?.tracks ?? [])].find((t) => t.key === commentsFor);
+  const favs = favorites(all, g?.me.id, favMode);
+  const favTracks = favs.slice(0, favOpen ? 50 : 10).map((f) => f.track);
+  const commentTrack = [...week.tracks, ...(sideB?.tracks ?? []), ...favTracks].find((t) => t.key === commentsFor);
   const total = week.tracks.reduce((n, t) => n + (duration(t) ?? 0), 0);
 
   return (
@@ -157,6 +162,46 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
           </button>
           <StubList tracks={sideB.tracks} nowKey={nowKey} playing={playing} onComments={setCommentsFor} offset={2} />
         </>
+      )}
+
+      {g && (favs.length > 0 || favMode === 'mine') && (
+        <div className="favs">
+          <div className="side-b-head">
+            <div className="side-b-label">All-time</div>
+            <h2 className="side-b-title">Group Favorites</h2>
+            <div className="week-sub">
+              {favs.length} song{favs.length === 1 ? '' : 's'} {favMode === 'mine' ? 'you fired' : 'the group fired'}, most fires first
+            </div>
+          </div>
+          <div className="fav-controls">
+            <span className="seg">
+              <button className={favMode === 'all' ? 'on r1' : ''} onClick={() => setFavMode('all')}>
+                Everyone
+              </button>
+              <button className={favMode === 'mine' ? 'on r1' : ''} onClick={() => setFavMode('mine')}>
+                Just mine
+              </button>
+            </span>
+            {favTracks.length > 0 && (
+              <button className="play-side alt fav-play" onClick={() => player.playQueue(favs.slice(0, 50).map((f) => f.track), 0)}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M7 4.5v15l13-7.5z" />
+                </svg>
+                Play all
+              </button>
+            )}
+          </div>
+          {favTracks.length ? (
+            <StubList tracks={favTracks} nowKey={nowKey} playing={playing} onComments={setCommentsFor} offset={4} />
+          ) : (
+            <div className="empty">Nothing yet. Tap the fire on a song you love and it lands here.</div>
+          )}
+          {favs.length > 10 && (
+            <button className="link small-link fav-more" onClick={() => setFavOpen((v) => !v)}>
+              {favOpen ? 'Show top 10' : `Show all ${Math.min(favs.length, 50)}`}
+            </button>
+          )}
+        </div>
       )}
 
       {commentsFor && commentTrack && <CommentsSheet track={commentTrack} onClose={() => setCommentsFor(null)} />}
