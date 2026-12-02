@@ -10,6 +10,7 @@ import { fmt } from './common';
 import { CommentsSheet, SocialBar } from './Social';
 import { MissedSheet } from './Missed';
 import { SetupCard } from './SetupCard';
+import { SwapSheet } from './SwapSheet';
 
 /** Ticket-stub colors, cycled down the list: cream, peach, lavender, mint. */
 const STUBS = [
@@ -57,6 +58,8 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [commentsFor, setCommentsFor] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
+  const [swapKey, setSwapKey] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
   const week: Playlist | undefined = weeks.find((w) => w.id === pickedId) ?? weeks[0];
   const nowKey = queue[index]?.key;
 
@@ -110,7 +113,25 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
         Play side A
       </button>
 
-      <StubList tracks={week.tracks} nowKey={nowKey} playing={playing} onComments={setCommentsFor} />
+      <StubList
+        tracks={week.tracks}
+        nowKey={nowKey}
+        playing={playing}
+        onComments={setCommentsFor}
+        onSwap={g?.me.role === 'owner' ? setSwapKey : undefined}
+      />
+      {swapKey && week.tracks.find((t) => t.key === swapKey) && (
+        <SwapSheet
+          week={week}
+          track={week.tracks.find((t) => t.key === swapKey)!}
+          onClose={() => setSwapKey(null)}
+          toast={(m) => {
+            setToastMsg(m);
+            setTimeout(() => setToastMsg(null), 2500);
+          }}
+        />
+      )}
+      {toastMsg && <div className="toast">{toastMsg}</div>}
       {g?.me.role === 'owner' && (
         <button className="link missed-btn" onClick={() => setMissing(true)}>
           ＋ It missed one
@@ -182,10 +203,12 @@ function StubList(props: {
   nowKey?: string;
   playing: boolean;
   onComments: (key: string) => void;
+  /** Owner only: swap this song for another from the same show. */
+  onSwap?: (key: string) => void;
   /** Shift the stub colors so Side B doesn't start on the same color as Side A. */
   offset?: number;
 }) {
-  const { tracks, nowKey, playing, onComments } = props;
+  const { tracks, nowKey, playing, onComments, onSwap } = props;
   const offset = props.offset ?? 0;
   const offsetIndex = (i: number) => i + 1;
   return (
@@ -229,6 +252,11 @@ function StubList(props: {
                 {t.shows?.some((r) => r.source !== 'youtube') && (
                   <button className="link small-link" onClick={() => void playFullShow(t)}>
                     ≣ full show
+                  </button>
+                )}
+                {onSwap && t.shows?.some((r) => r.source !== 'youtube') && (
+                  <button className="link small-link" onClick={() => onSwap(t.key)}>
+                    ⇄ swap
                   </button>
                 )}
               </div>

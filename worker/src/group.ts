@@ -326,6 +326,21 @@ export class Group extends DurableObject<GroupEnv> {
         case 'move':
           this.move(id, Number(body.from), Number(body.to));
           break;
+        case 'replace': {
+          // Swap one song for another in place (e.g. a different jam from the same show).
+          const key = String(body.key ?? '');
+          const t = body.track as TrackIn;
+          const p = this.sql.exec<{ created_by: string }>('SELECT created_by FROM playlists WHERE id = ?', id).one();
+          if (me.role !== 'owner' && p.created_by !== me.id) throw new ApiError(403, 'Only the owner can swap songs here');
+          if (!t || typeof t !== 'object' || !t.title) throw new ApiError(400, 'Bad track');
+          const json = JSON.stringify({ ...t, key, addedBy: undefined, social: undefined, addedAt: undefined });
+          if (json.length > 8000) throw new ApiError(400, 'Track too big');
+          this.sql.exec('UPDATE items SET track = ? WHERE playlist_id = ? AND id = ?', json, id, key);
+          // Fires and comments were about the old song.
+          this.sql.exec('DELETE FROM reactions WHERE item_id = ?', key);
+          this.sql.exec('DELETE FROM comments WHERE item_id = ?', key);
+          break;
+        }
         default:
           throw new ApiError(404, 'Unknown action');
       }

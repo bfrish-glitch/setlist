@@ -164,6 +164,14 @@ export const playlists = {
     void sharedOp(id, rm, 'remove', { key }).catch(() => {});
   },
 
+  /** Swap one song for another in the same spot. Fires and comments on the old one are cleared. */
+  replaceTrack(id: string, key: string, track: Track) {
+    const swap = (p: Playlist) => ({ ...p, tracks: p.tracks.map((t) => (t.key === key ? { ...track, key, addedBy: t.addedBy } : t)) });
+    if (!shared()) return localUpdate(id, swap);
+    const { key: _k, addedBy: _a, social: _s, ...payload } = track;
+    return sharedOp(id, swap, 'replace', { key, track: payload });
+  },
+
   moveTrack(id: string, from: number, to: number) {
     const mv = (p: Playlist) => {
       if (to < 0 || to >= p.tracks.length) return p;
