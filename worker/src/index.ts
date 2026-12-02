@@ -1,3 +1,4 @@
+import { LpError, lpFind, lpLogin, lpRefresh, lpShow, lpStream } from './livephish';
 /**
  * Setlist nugs.net relay (Cloudflare Worker).
  *
@@ -101,11 +102,22 @@ export default {
           return json(await cached(req, () => gizzTapes(need(url, 'date'))));
         case 'GET /nugs/stream':
           return json(await stream(bearer(req), url.searchParams));
+        case 'POST /livephish/login':
+          return json(await lpLogin(await req.json()));
+        case 'POST /livephish/refresh':
+          return json(await lpRefresh(await req.json()));
+        case 'GET /livephish/find':
+          return json(await cached(req, () => lpFind(need(url, 'date'), url.searchParams.get('artist') ?? ''), 6 * 3600));
+        case 'GET /livephish/show':
+          return json(await cached(req, () => lpShow(need(url, 'id')), 6 * 3600));
+        case 'GET /livephish/stream':
+          return json(await lpStream(bearer(req), need(url, 'trackId'), url.searchParams.get('format') ?? 'lossy'));
         default:
           return json({ error: 'Not found' }, 404);
       }
     } catch (e) {
       if (e instanceof HttpError) return json({ error: e.message, code: e.code }, e.status);
+      if (e instanceof LpError) return json({ error: e.message, code: e.code }, e.status);
       return json({ error: e instanceof Error ? e.message : 'Relay error' }, 502);
     }
   },

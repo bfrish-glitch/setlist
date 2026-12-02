@@ -1,4 +1,4 @@
-export type SourceId = 'relisten' | 'nugs' | 'spotify' | 'apple' | 'youtube' | 'archive';
+export type SourceId = 'relisten' | 'nugs' | 'spotify' | 'apple' | 'youtube' | 'archive' | 'livephish';
 
 /**
  * A playable track from any service. Everything the player needs to show and

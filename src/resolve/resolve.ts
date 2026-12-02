@@ -5,6 +5,7 @@ import { archiveTracks, fetchArchiveItem } from '../sources/archive';
 import { SERVER } from '../config';
 import { bestSource, relistenApi, toTrack, venueLine, type RelistenArtist } from '../sources/relisten';
 import { nugs, nugsApi, nugsToTrack } from '../sources/nugs';
+import { livephishApi, lpToTrack, onLivePhish, type LpShow } from '../sources/livephish';
 import { findDate, normArtist, normTitle, pairSetlists, shortNote, toIsoDate, type RawPick } from './text';
 
 /**
@@ -94,6 +95,27 @@ async function loadNugs(id: string): Promise<ShowData> {
     venue: show.venue || show.title,
     tracks: show.songs.map((s) => nugsToTrack(s, show)),
   };
+}
+
+function lpShowData(show: LpShow): ShowData {
+  return {
+    source: 'livephish',
+    showId: show.id,
+    artist: show.artist,
+    date: show.date,
+    venue: show.venue,
+    tracks: show.songs.map((s) => lpToTrack(s, show)),
+  };
+}
+
+/** LivePhish's catalog is open, so every Phish-family pick gets its soundboard attached, whoever builds the week. */
+async function findLivePhish(artist: string, date: string): Promise<ShowData | null> {
+  if (!onLivePhish(artist)) return null;
+  try {
+    return lpShowData(await livephishApi.find(date, artist));
+  } catch {
+    return null;
+  }
 }
 
 /** Why the last nugs lookup came up empty, for the "needs a fix" message. */
@@ -314,6 +336,16 @@ async function crossMatch(base: ShowData): Promise<SourceId[]> {
       }),
     );
   }
+  if (base.source !== 'livephish') {
+    tasks.push(
+      findLivePhish(base.artist, base.date).then((l) => {
+        if (l) {
+          merge(base, l);
+          found.push('livephish');
+        }
+      }),
+    );
+  }
   await Promise.all(tasks.map((t) => t.catch(() => {})));
   return found;
 }
@@ -450,10 +482,12 @@ async function fromLink(link: string, context?: string): Promise<Pick> {
       u.searchParams.get('showID') ??
       /(?:^|[/-])(\d{4,})(?:\.html)?\/?$/.exec(u.pathname)?.[1];
     if (/livephish/.test(host)) {
-      // LivePhish isn't supported; find the same Phish show on Relisten by date.
+      // Prefer the free tape as the base (everyone can play it); LivePhish rides along as an alternate.
       const date = findDate(`${u.pathname} ${context ?? ''}`)?.date;
-      const base = date ? await loadRelisten('phish', date) : null;
-      if (!base) throw new Error('LivePhish links aren’t supported yet, and no date was found to look it up on Relisten');
+      const lp = id ? await livephishApi.show(id).then(lpShowData, () => null) : date ? await findLivePhish('Phish', date) : null;
+      const when = date ?? lp?.date;
+      const base = (when ? await loadRelisten('phish', when) : null) ?? lp;
+      if (!base) throw new Error('Couldn’t find that show on LivePhish or Relisten');
       return finish(link, context, base, await crossMatch(base));
     }
     if (id && nugs.status() === 'ready') {
@@ -503,6 +537,9 @@ async function fromText(text: string): Promise<Pick> {
     if (tapes) return finish(text, text, tapes, await crossMatch(tapes));
     const viaNugs = await findNugs(artist.name, d.date);
     if (viaNugs) return finish(text, text, viaNugs, await crossMatch(viaNugs));
+    // Fresh Phish shows hit LivePhish before any tape is up.
+    const viaLp = await findLivePhish(artist.name, d.date);
+    if (viaLp) return finish(text, text, viaLp, await crossMatch(viaLp));
     throw new Error(
       `Couldn’t find ${artist.name} on ${d.date} on Relisten, archive.org or nugs${nugsWhy ? ` (${nugsWhy})` : ''}`,
     );
@@ -531,6 +568,8 @@ export async function loadShowTracks(r: ShowRef): Promise<Track[]> {
     }
     case 'nugs':
       return (await loadNugs(r.id)).tracks;
+    case 'livephish':
+      return lpShowData(await livephishApi.show(r.id)).tracks;
     case 'archive':
       return archiveTracks(await fetchArchiveItem(r.id));
     case 'youtube': {

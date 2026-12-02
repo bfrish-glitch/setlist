@@ -38,9 +38,9 @@ export default function App() {
   const [adding, setAddingState] = useState<{ tracks: Track[]; name?: string } | null>(null);
   const setAdding = (tracks: Track[], name?: string) => setAddingState({ tracks, name });
   const [toast, setToast] = useState<string | null>(null);
-  const [nugsLogin, setNugsLogin] = useState(false);
+  const [nugsLogin, setNugsLogin] = useState<false | 'nugs' | 'livephish'>(false);
   const updateAvailable = useUpdateAvailable();
-  const openNugsLogin = () => setNugsLogin(true);
+  const openNugsLogin = (service: 'nugs' | 'livephish' = 'nugs') => setNugsLogin(service);
   // undefined = closed, null = creating the group, string = joining with that invite code
   const [invite] = useState(() => takeInviteFromUrl());
   // iPhone Safari can't hand its sign-in to the home-screen app, so install first, then type the code there.
@@ -201,6 +201,7 @@ export default function App() {
       )}
       {nugsLogin && (
         <NugsLogin
+          service={nugsLogin}
           onClose={(msg) => {
             setNugsLogin(false);
             if (msg) setToast(msg);

@@ -1,7 +1,11 @@
 import { useState } from 'react';
 import { nugs } from '../sources/nugs';
+import { livephish } from '../sources/livephish';
 
-export function NugsLogin({ onClose }: { onClose: (msg?: string) => void }) {
+/** Email + password sign-in for nugs.net or LivePhish (both go through our server once, never stored). */
+export function NugsLogin({ onClose, service = 'nugs' }: { onClose: (msg?: string) => void; service?: 'nugs' | 'livephish' }) {
+  const lp = service === 'livephish';
+  const brand = lp ? 'LivePhish' : 'nugs.net';
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -12,8 +16,8 @@ export function NugsLogin({ onClose }: { onClose: (msg?: string) => void }) {
     setBusy(true);
     setError(null);
     try {
-      await nugs.login(email.trim(), password);
-      onClose('nugs.net connected');
+      await (lp ? livephish : nugs).login(email.trim(), password);
+      onClose(`${brand} connected`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign-in failed');
     } finally {
@@ -24,12 +28,12 @@ export function NugsLogin({ onClose }: { onClose: (msg?: string) => void }) {
   return (
     <div className="sheet-backdrop" onClick={() => !busy && onClose()}>
       <form className="sheet form-sheet" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
-        <div className="sheet-title">Sign in to nugs.net</div>
+        <div className="sheet-title">Sign in to {brand}</div>
         <div className="form-body">
           <input
             type="email"
             autoComplete="username"
-            placeholder="nugs email"
+            placeholder={`${brand} email`}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
@@ -47,8 +51,8 @@ export function NugsLogin({ onClose }: { onClose: (msg?: string) => void }) {
             {busy ? 'Signing in…' : 'Sign in'}
           </button>
           <p className="fine">
-            Your password goes straight to nugs through Setlist’s server and is never saved. Setlist keeps only the
-            login token nugs sends back, in this browser.
+            Your password goes straight to {brand} through Setlist’s server and is never saved. Setlist keeps only the
+            login token {brand} sends back, in this browser.{lp ? ' Use your LivePhish account, not your nugs one.' : ''}
           </p>
         </div>
       </form>

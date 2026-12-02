@@ -6,6 +6,7 @@ import { nugs } from './nugs';
 import { apple } from './placeholders';
 import { youtube } from './youtube';
 import { archive } from './archive';
+import { livephish } from './livephish';
 
 export const sources: Record<SourceId, SourceAdapter> = {
   relisten,
@@ -14,9 +15,10 @@ export const sources: Record<SourceId, SourceAdapter> = {
   nugs,
   youtube,
   archive,
+  livephish,
 };
 
-export const sourceOrder: SourceId[] = ['relisten', 'nugs', 'youtube', 'archive', 'spotify', 'apple'];
+export const sourceOrder: SourceId[] = ['relisten', 'nugs', 'livephish', 'youtube', 'archive', 'spotify', 'apple'];
 
 export const canPlay = (id: SourceId) => sources[id].status() === 'ready';
 
@@ -25,6 +27,10 @@ export const canPlay = (id: SourceId) => sources[id].status() === 'ready';
  * if they have it, otherwise the first alternate they do. Null if none.
  */
 export function resolve(track: Track): Track | null {
+  // Signed in to LivePhish? Its official soundboard beats any tape.
+  const lp = track.source === 'livephish' ? null : track.alts?.find((a) => a.source === 'livephish');
+  if (lp && canPlay('livephish'))
+    return { ...track, source: lp.source, sourceId: lp.sourceId, streamUrl: lp.streamUrl, startSec: lp.startSec, endSec: lp.endSec, durationSec: lp.durationSec ?? track.durationSec };
   if (canPlay(track.source)) return track;
   for (const alt of track.alts ?? []) {
     if (canPlay(alt.source))

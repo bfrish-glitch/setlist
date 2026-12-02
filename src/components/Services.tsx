@@ -8,7 +8,7 @@ import { OwnSpotify } from './OwnSpotify';
 
 const label = { ready: 'Ready', 'needs-login': 'Sign in', 'coming-soon': 'Coming soon' } as const;
 
-export function Services(props: { onNugsLogin: () => void; onStartGroup: () => void; onJoinCode: (code: string) => void; toast: (m: string) => void }) {
+export function Services(props: { onNugsLogin: (service?: 'nugs' | 'livephish') => void; onStartGroup: () => void; onJoinCode: (code: string) => void; toast: (m: string) => void }) {
   const { onNugsLogin } = props;
   useSourcesVersion();
   return (
@@ -28,8 +28,11 @@ export function Services(props: { onNugsLogin: () => void; onStartGroup: () => v
                 <span className="title">{s.name}</span>
                 <span className="sub">{s.statusNote()}</span>
               </span>
-              {status === 'needs-login' && (s.connect || id === 'nugs') ? (
-                <button className="primary small" onClick={() => (id === 'nugs' ? onNugsLogin() : s.connect!())}>
+              {status === 'needs-login' && (s.connect || id === 'nugs' || id === 'livephish') ? (
+                <button
+                  className="primary small"
+                  onClick={() => (id === 'nugs' || id === 'livephish' ? onNugsLogin(id) : s.connect!())}
+                >
                   Connect
                 </button>
               ) : status === 'ready' && s.disconnect ? (
