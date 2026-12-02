@@ -11,6 +11,8 @@ export interface Member {
   name: string;
   role: 'owner' | 'member';
   lastSeen?: number;
+  /** Only on "me": the code that signs you in on any device. */
+  signinCode?: string;
 }
 
 interface Session {
@@ -18,6 +20,8 @@ interface Session {
   me: Member;
   members: Member[];
   invite: string | null;
+  /** The short group code friends type to join. */
+  joinCode?: string;
 }
 
 const KEY = 'setlist.group.v1';
@@ -64,7 +68,8 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
   return j as T;
 }
 
-type MeInfo = { me: Member; members: Member[]; invite: string | null };
+type MeInfo = { me: Member; members: Member[]; invite: string | null; joinCode?: string };
+const fromInfo = (token: string, r: MeInfo): Session => ({ token, me: r.me, members: r.members, invite: r.invite, joinCode: r.joinCode });
 
 export const group = {
   subscribe(fn: () => void) {
@@ -75,19 +80,31 @@ export const group = {
   signedIn: () => session !== null,
 
   inviteUrl() {
-    return session?.invite ? `${appUrl()}#join=${session.invite}` : null;
+    const code = session?.joinCode ?? session?.invite;
+    return code ? `${appUrl()}#join=${code}` : null;
+  },
+
+  /**
+   * One box for any code: a sign-in code signs you in as yourself; the group
+   * code joins (the server asks for a name first). Pasted old links work too.
+   */
+  async useCode(code: string, name?: string): Promise<'signed-in' | 'need-name'> {
+    const r = await api<(MeInfo & { token: string; kind: 'signed-in' }) | { kind: 'need-name' }>('/code', { code, name });
+    if (r.kind === 'need-name') return 'need-name';
+    set(fromInfo(r.token, r));
+    return 'signed-in';
   },
 
   status: () => api<{ initialized: boolean }>('/status'),
 
   async create(name: string) {
     const r = await api<MeInfo & { token: string }>('/group/create', { name });
-    set({ token: r.token, me: r.me, members: r.members, invite: r.invite });
+    set(fromInfo(r.token, r));
   },
 
   async join(invite: string, name: string) {
     const r = await api<MeInfo & { token: string }>('/join', { invite, name });
-    set({ token: r.token, me: r.me, members: r.members, invite: r.invite });
+    set(fromInfo(r.token, r));
   },
 
   /** One-time link (15 minutes) that signs another device in as you, owner rights included. */
@@ -98,7 +115,7 @@ export const group = {
 
   async redeemDevice(code: string) {
     const r = await api<MeInfo & { token: string }>('/device/redeem', { code });
-    set({ token: r.token, me: r.me, members: r.members, invite: r.invite });
+    set(fromInfo(r.token, r));
     return r.me;
   },
 

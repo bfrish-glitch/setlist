@@ -9,6 +9,7 @@ import { normTitle } from '../resolve/text';
 import { fmt } from './common';
 import { CommentsSheet, SocialBar } from './Social';
 import { MissedSheet } from './Missed';
+import { SetupCard } from './SetupCard';
 
 /** Ticket-stub colors, cycled down the list: cream, peach, lavender, mint. */
 const STUBS = [
@@ -63,6 +64,7 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
     return (
       <>
         <WeekHeader title="This Week" sub="The week’s best live jams, picked for you" />
+        <SetupCard onGoServices={onGoServices} />
         <div className="empty-week">
           {g ? (
             <>
@@ -77,7 +79,7 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
           ) : (
             <>
               <b>Join your friends group to get the weekly picks.</b>
-              <span>Open the invite link a friend sent you, or paste it under Friends.</span>
+              <span>Type the group code from your invite under Friends.</span>
               <button className="link inline" onClick={onGoServices}>
                 Go to Friends →
               </button>
@@ -100,6 +102,7 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
         title={isLatest ? 'This Week' : week.name.replace(/^Week of /, '')}
         sub={`${week.name} · ${week.tracks.length} song${week.tracks.length === 1 ? "" : "s"}${total ? ` · ${fmt(total)}` : ''}`}
       />
+      <SetupCard onGoServices={onGoServices} />
       <button className="play-side" disabled={!week.tracks.length} onClick={() => player.playQueue(week.tracks, 0)}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <path d="M7 4.5v15l13-7.5z" />

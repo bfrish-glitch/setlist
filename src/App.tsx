@@ -11,7 +11,8 @@ import { handleSpotifyRedirect, spotify } from './sources/spotify';
 import { youtube } from './sources/youtube';
 import { NugsLogin } from './components/NugsLogin';
 import { JoinSheet } from './components/GroupSheets';
-import { group, takeDeviceCodeFromUrl, takeInviteFromUrl } from './group/group';
+import { group, takeDeviceCodeFromUrl, takeInviteFromUrl, useGroup } from './group/group';
+import { InstallGuide, Welcome, shouldGuideInstall } from './components/Welcome';
 import { autoPublishIfReady } from './weekly/weekly';
 import { reloadToLatest, useUpdateAvailable } from './update';
 import { startListenTracking } from './social/social';
@@ -41,7 +42,19 @@ export default function App() {
   const updateAvailable = useUpdateAvailable();
   const openNugsLogin = () => setNugsLogin(true);
   // undefined = closed, null = creating the group, string = joining with that invite code
-  const [joining, setJoining] = useState<string | null | undefined>(() => takeInviteFromUrl() ?? undefined);
+  const [invite] = useState(() => takeInviteFromUrl());
+  // iPhone Safari can't hand its sign-in to the home-screen app, so install first, then type the code there.
+  const [guide, setGuide] = useState(() => !!invite && !group.signedIn() && shouldGuideInstall());
+  const [joining, setJoining] = useState<string | null | undefined>(() => (invite && !guide ? invite : undefined));
+  const session = useGroup();
+  const [skipWelcome, setSkipWelcome] = useState(() => {
+    try {
+      return localStorage.getItem('setlist.welcome.skip') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const showWelcome = !session && !skipWelcome && !guide && joining === undefined;
 
   // Finish a Spotify login if we just came back from accounts.spotify.com.
   useEffect(() => {
@@ -145,6 +158,33 @@ export default function App() {
             setAddingState(null);
             if (msg) setToast(msg);
           }}
+        />
+      )}
+      {showWelcome && (
+        <Welcome
+          onStart={() => setJoining(null)}
+          onSkip={() => {
+            try {
+              localStorage.setItem('setlist.welcome.skip', '1');
+            } catch {
+              /* private mode */
+            }
+            setSkipWelcome(true);
+          }}
+          onDone={(msg) => {
+            setToast(msg);
+            setTab('week');
+          }}
+        />
+      )}
+      {guide && invite && (
+        <InstallGuide
+          code={invite}
+          onJoinHere={() => {
+            setGuide(false);
+            setJoining(invite);
+          }}
+          onClose={() => setGuide(false)}
         />
       )}
       {joining !== undefined && (

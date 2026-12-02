@@ -13,6 +13,16 @@ import {
 import { candidatesText, gatherCandidates, normName, type Candidates } from './candidates';
 import { generateVapid, sendPush, type VapidKeys } from './push';
 
+/** Codes people type: no 0/O or 1/I mixups, case and dashes don't matter. */
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const randomCode = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');
+const normCode = (c: string) => c.toUpperCase().replace(/[^A-Z0-9]/g, '');
+/** BARRY7K2Q -> BARRY-7K2Q (the last 4 characters are the random part). */
+const prettyCode = (c: string) => (c.length > 4 ? `${c.slice(0, -4)}-${c.slice(-4)}` : c);
+const JOIN_WORDS = ['JAM', 'TAPE', 'SET', 'GROOVE', 'ENCORE', 'SEGUE'];
+const newJoinCode = () =>
+  `${JOIN_WORDS[crypto.getRandomValues(new Uint8Array(1))[0] % JOIN_WORDS.length]}-${String(1000 + (crypto.getRandomValues(new Uint16Array(1))[0] % 9000))}`;
+
 type RunKind = 'weekly' | 'discovery' | 'test';
 
 export interface GroupEnv {
@@ -125,6 +135,8 @@ export class Group extends DurableObject<GroupEnv> {
     if (!cols.includes('candidates')) this.sql.exec('ALTER TABLE runs ADD COLUMN candidates TEXT');
     if (!cols.includes('considered')) this.sql.exec('ALTER TABLE runs ADD COLUMN considered TEXT');
     if (!cols.includes('label')) this.sql.exec('ALTER TABLE runs ADD COLUMN label TEXT');
+    const mcols = this.sql.exec<{ name: string }>('PRAGMA table_info(members)').toArray().map((c) => c.name);
+    if (!mcols.includes('signin_code')) this.sql.exec('ALTER TABLE members ADD COLUMN signin_code TEXT');
   }
 
   async fetch(req: Request): Promise<Response> {
@@ -147,6 +159,7 @@ export class Group extends DurableObject<GroupEnv> {
     if (method === 'POST' && path === '/group/create') return this.createGroup(body);
     if (method === 'POST' && path === '/join') return this.join(body);
     if (method === 'POST' && path === '/device/redeem') return this.redeemDevice(String(body.code ?? ''));
+    if (method === 'POST' && path === '/code') return this.useCode(body);
 
     // ---- everything else needs a member token ----
     const me = await this.auth(req);
@@ -159,6 +172,7 @@ export class Group extends DurableObject<GroupEnv> {
     if (method === 'POST' && path === '/invite/rotate') {
       if (me.role !== 'owner') throw new ApiError(403, 'Only the group owner can reset the invite link');
       this.setMeta('invite', rid(10));
+      this.setMeta('join_code', newJoinCode());
       return this.meInfo(me);
     }
     if (method === 'POST' && path === '/members/remove') {
@@ -396,8 +410,10 @@ export class Group extends DurableObject<GroupEnv> {
 
   private async join(body: Record<string, unknown>) {
     const invite = this.getMeta('invite');
-    if (!invite || String(body.invite ?? '') !== invite)
-      throw new ApiError(403, 'That invite link isn’t valid anymore. Ask for a new one.');
+    const given = String(body.invite ?? '');
+    // Old long invite links keep working; the short group code is what people type.
+    if (!(invite && given === invite) && normCode(given) !== normCode(this.joinCode()))
+      throw new ApiError(403, 'That group code isn’t right. Check it with whoever invited you.');
     const out = await this.addMember(cleanName(body.name), 'member');
     return { ...out, ...this.meInfo(out.member) };
   }
@@ -418,6 +434,58 @@ export class Group extends DurableObject<GroupEnv> {
     return row;
   }
 
+  /* ---- codes you can type: the group code, and each member's own sign-in code ---- */
+
+  /** The short group code friends type to join (JAM-4821). */
+  private joinCode() {
+    let c = this.getMeta('join_code');
+    if (!c) {
+      c = newJoinCode();
+      this.setMeta('join_code', c);
+    }
+    return c;
+  }
+
+  /** Your permanent sign-in code (BARRY-7K2Q): type it on any device to be you again. */
+  private signinCode(id: string, name: string) {
+    const row = this.sql.exec<{ signin_code: string | null }>('SELECT signin_code FROM members WHERE id = ?', id).toArray()[0];
+    if (row?.signin_code) return row.signin_code;
+    const prefix = name.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 6) || 'FAN';
+    for (;;) {
+      const code = `${prefix}-${randomCode(4)}`;
+      const taken = this.sql.exec('SELECT 1 FROM members WHERE signin_code = ?', normCode(code)).toArray().length;
+      if (taken) continue;
+      this.sql.exec('UPDATE members SET signin_code = ? WHERE id = ?', normCode(code), id);
+      return normCode(code);
+    }
+  }
+
+  /**
+   * One box for any code: your sign-in code signs you in; the group code joins
+   * (asking for a name first). Old links pasted in still work too.
+   */
+  private async useCode(body: Record<string, unknown>) {
+    const raw = String(body.code ?? '').trim();
+    const device = /device=([\w-]+)/.exec(raw)?.[1];
+    if (device) return { kind: 'signed-in', ...(await this.redeemDevice(device)) };
+    const join = /join=([\w-]+)/.exec(raw)?.[1];
+    const code = normCode(join ?? raw);
+    if (!code) throw new ApiError(400, 'Type your code');
+    const member = this.sql
+      .exec<{ id: string; name: string; role: Member['role'] }>('SELECT id, name, role FROM members WHERE signin_code = ?', code)
+      .toArray()[0];
+    if (member) {
+      const token = rid(24);
+      this.sql.exec('INSERT INTO tokens (token_hash, member_id, created_at) VALUES (?, ?, ?)', await sha256(token), member.id, now());
+      return { kind: 'signed-in', token, ...this.meInfo(member) };
+    }
+    const invite = this.getMeta('invite');
+    const isJoin = code === normCode(this.joinCode()) || (!!invite && (join ?? raw) === invite);
+    if (!isJoin) throw new ApiError(404, 'That code didn’t match. Check it with whoever invited you.');
+    if (!String(body.name ?? '').trim()) return { kind: 'need-name' };
+    return { kind: 'signed-in', ...(await this.join({ invite: join ?? raw, name: body.name })) };
+  }
+
   private meInfo(me: Member) {
     const members = this.sql
       .exec<{ id: string; name: string; role: string; last_seen: number }>(
@@ -425,7 +493,12 @@ export class Group extends DurableObject<GroupEnv> {
       )
       .toArray()
       .map((r) => ({ id: r.id, name: r.name, role: r.role, lastSeen: r.last_seen }));
-    return { me, members, invite: this.getMeta('invite') };
+    return {
+      me: { ...me, signinCode: prettyCode(this.signinCode(me.id, me.name)) },
+      members,
+      invite: this.getMeta('invite'),
+      joinCode: prettyCode(normCode(this.joinCode())),
+    };
   }
 
   /* ---- social: fires, listens, comments ------------------------------ */

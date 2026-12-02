@@ -1,3 +1,4 @@
+import { CodeEntry } from './Welcome';
 import { disablePush, enablePush, usePushState } from '../group/push';
 import { useEffect, useState } from 'react';
 import { group, useGroup } from '../group/group';
@@ -12,44 +13,7 @@ function ago(ms?: number) {
   return `${Math.round(h / 24)}d ago`;
 }
 
-/** Paste an invite or device link (or just its code) when opening the link directly didn't work. */
-function PasteLink({ onJoinCode, toast }: { onJoinCode: (code: string) => void; toast: (m: string) => void }) {
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
-  const go = async () => {
-    const t = text.trim();
-    const device = /device=([\w-]+)/.exec(t)?.[1];
-    const join = /join=([\w-]+)/.exec(t)?.[1];
-    if (device) {
-      setBusy(true);
-      try {
-        const me = await group.redeemDevice(device);
-        toast(`Signed in as ${me.name} on this device`);
-      } catch (e) {
-        toast(e instanceof Error ? e.message : 'That link didn’t work');
-      } finally {
-        setBusy(false);
-      }
-    } else if (join) onJoinCode(join);
-    else toast('Paste the whole link you were sent');
-  };
-  return (
-    <form
-      className="fix-row"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void go();
-      }}
-    >
-      <input placeholder="Paste an invite or device link" value={text} onChange={(e) => setText(e.target.value)} />
-      <button className="small" disabled={busy || !text.trim()}>
-        Go
-      </button>
-    </form>
-  );
-}
-
-export function GroupPanel({ onStart, onJoinCode, toast }: { onStart: () => void; onJoinCode: (code: string) => void; toast: (m: string) => void }) {
+export function GroupPanel({ onStart, toast }: { onStart: () => void; onJoinCode: (code: string) => void; toast: (m: string) => void }) {
   const s = useGroup();
   const [initialized, setInitialized] = useState<boolean | null>(null);
 
@@ -70,12 +34,14 @@ export function GroupPanel({ onStart, onJoinCode, toast }: { onStart: () => void
             </button>
           </>
         ) : (
-          <p className="sub wrap">
-            You’re not in the group on this device. Open the invite link (or your own “Use on another device” link)
-            here, or paste it below.
-          </p>
+          <>
+            <p className="sub wrap">
+              You’re not in the group on this device. Type the group code from your invite, or your own sign-in code if you’ve joined
+              before.
+            </p>
+            <CodeEntry onDone={toast} />
+          </>
         )}
-        <PasteLink onJoinCode={onJoinCode} toast={toast} />
       </div>
     );
   }
@@ -83,7 +49,7 @@ export function GroupPanel({ onStart, onJoinCode, toast }: { onStart: () => void
   const link = group.inviteUrl();
   const share = async () => {
     if (!link) return;
-    const text = 'Join our Setlist group to listen along:';
+    const text = `Join our Setlist group: the week's best live jams every Monday. Open this link on your phone. Your group code is ${s.joinCode ?? ''}.`;
     if (navigator.share) await navigator.share({ title: 'Setlist', text, url: link }).catch(() => {});
     else {
       await navigator.clipboard.writeText(link).catch(() => {});
@@ -140,34 +106,34 @@ export function GroupPanel({ onStart, onJoinCode, toast }: { onStart: () => void
         ))}
       </div>
 
+      <div className="codes">
+        <div className="code-row">
+          <span className="track-text">
+            <span className="title">Your sign-in code</span>
+            <span className="sub wrap">Type it on any phone or computer to be you again.</span>
+          </span>
+          <CopyCode code={s.me.signinCode} toast={toast} />
+        </div>
+        <div className="code-row">
+          <span className="track-text">
+            <span className="title">Group code</span>
+            <span className="sub wrap">Friends type this to join. Invite friends sends it with the link.</span>
+          </span>
+          <CopyCode code={s.joinCode} toast={toast} />
+        </div>
+      </div>
+
       <NotifyRow toast={toast} />
 
       <div className="btns">
-        <button
-          onClick={async () => {
-            try {
-              const url = await group.deviceLink();
-              const text = 'Open this on your other device to sign in as you (works once, for 15 minutes):';
-              if (navigator.share) await navigator.share({ title: 'Setlist on another device', text, url }).catch(() => {});
-              else {
-                await navigator.clipboard.writeText(url).catch(() => {});
-                prompt('Device link copied. Open it on your other device within 15 minutes:', url);
-              }
-            } catch (e) {
-              toast(e instanceof Error ? e.message : 'Couldn’t make a device link');
-            }
-          }}
-        >
-          Use on another device
-        </button>
         {owner && (
           <button
             onClick={() =>
-              confirm('Make a new invite link? The old one stops working (people already in stay in).') &&
-              void group.rotateInvite().then(() => toast('New invite link ready'), (e) => toast(e.message))
+              confirm('Make a new group code? The old code and invite link stop working (people already in stay in).') &&
+              void group.rotateInvite().then(() => toast('New group code ready'), (e) => toast(e.message))
             }
           >
-            Reset invite link
+            New group code
           </button>
         )}
         <button
@@ -175,8 +141,8 @@ export function GroupPanel({ onStart, onJoinCode, toast }: { onStart: () => void
           onClick={() =>
             confirm(
               owner
-                ? 'You’re the group owner. If you sign out, nobody can reset the invite link or remove people anymore. Sign out anyway?'
-                : 'Sign out of the group on this device? You’ll need the invite link to get back in.',
+                ? `Sign out on this device? Your sign-in code ${s.me.signinCode ?? ''} gets you back in, owner rights included.`
+                : `Sign out on this device? Your sign-in code ${s.me.signinCode ?? ''} gets you back in.`,
             ) && group.leave()
           }
         >
@@ -229,5 +195,22 @@ function NotifyRow({ toast }: { toast: (m: string) => void }) {
         </button>
       )}
     </div>
+  );
+}
+
+function CopyCode({ code, toast }: { code?: string; toast: (m: string) => void }) {
+  if (!code) return null;
+  return (
+    <button
+      className="code-chip"
+      onClick={() =>
+        navigator.clipboard.writeText(code).then(
+          () => toast(`Copied ${code}`),
+          () => toast(code),
+        )
+      }
+    >
+      {code}
+    </button>
   );
 }

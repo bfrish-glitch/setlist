@@ -20,7 +20,7 @@ export function JoinSheet({ invite, onClose }: { invite: string | null; onClose:
       const moved = hasLocal ? await playlists.migrateLocal() : 0;
       onClose(
         creating
-          ? 'Group created. Share the invite link from Services.'
+          ? 'Group created. Tap Invite friends to send your group code.'
           : `Welcome in, ${name.trim()}${moved ? `. Moved your ${moved} playlist${moved > 1 ? 's' : ''} into the group` : ''}`,
       );
     } catch (err) {

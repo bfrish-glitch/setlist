@@ -18,7 +18,7 @@ export function OwnSpotify({ toast }: { toast: (m: string) => void }) {
 
   return (
     <details className="own-spotify">
-      <summary className="sub">{own ? 'Using your own Spotify app' : 'Spotify full? Use your own Spotify app (free, about 3 minutes)'}</summary>
+      <summary className="sub">{own ? 'Using your own Spotify app' : 'Advanced: Spotify says it’s full? Use your own Spotify app'}</summary>
       <ol className="sub wrap">
         <li>
           Open{' '}
