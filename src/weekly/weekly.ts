@@ -16,7 +16,7 @@ import { newKey } from '../types';
  */
 
 export interface WeeklyPick {
-  kind: 'show' | 'new_artist';
+  kind: 'show' | 'new_artist' | 'history';
   artist: string;
   date: string | null;
   venue: string | null;
@@ -177,7 +177,12 @@ const longestIndex = (p: Pick) => bestJamIndex(p.tracks);
  */
 export function songsFor(p: Pick, w?: WeeklyPick): Track[] {
   if (p.status !== 'ok' || !p.tracks.length) return [];
-  const note = p.note ?? undefined;
+  const base = p.note ?? undefined;
+  // This Week in History gets its label up front, in the playlist and on the stub.
+  const note =
+    w?.kind === 'history'
+      ? `This Week in History · ${w.date?.slice(0, 4) ?? ''}${base ? `: ${base.replace(/^\[history\]\s*/i, '')}` : ''}`
+      : base;
   const range = p.single ? null : segmentRange(p.tracks, w?.segment);
   if (range) {
     const run = p.tracks.slice(range[0], range[1] + 1).filter((t) => !isNonSong(t.title));

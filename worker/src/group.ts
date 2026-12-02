@@ -888,7 +888,7 @@ export class Group extends DurableObject<GroupEnv> {
           now() - 4 * 864e5,
         )
         .toArray()
-        .flatMap((r) => JSON.parse(r.picks) as { artist: string; date: string | null }[]);
+        .flatMap((r) => JSON.parse(r.picks) as { artist: string; date: string | null; highlight?: string | null; segment?: string[] | null; backup?: boolean }[]);
       const base = this.env.ANTHROPIC_BASE_URL || undefined;
       let cands: Candidates | null = null;
       if (kind === 'weekly') {
@@ -930,13 +930,14 @@ export class Group extends DurableObject<GroupEnv> {
               this.env.ANTHROPIC_API_KEY!,
               this.config(),
               [
-                ...new Set([
-                  ...past.filter((p) => p.date).map((p) => `${p.artist} ${p.date}`),
-                  // Missed shows added in earlier weeks are already in a playlist too.
-                  ...this.examples()
-                    .filter((e) => e.date && e.createdAt < now() - 4 * 864e5)
-                    .map((e) => `${e.artist} ${e.date}`),
-                ]),
+                // Jams featured in earlier weeks (a different jam from the same show is fine).
+                ...past
+                  .filter((p) => p.date && !p.backup)
+                  .map((p) => ({ artist: p.artist, date: p.date, songs: p.segment?.length ? p.segment : p.highlight ? [p.highlight] : [] })),
+                // Missed shows added in earlier weeks are already in a playlist too.
+                ...this.examples()
+                  .filter((e) => e.date && e.createdAt < now() - 4 * 864e5)
+                  .map((e) => ({ artist: e.artist, date: e.date, songs: e.song ? [e.song] : [] })),
               ],
               base,
               cands ? candidatesText(cands) : '',

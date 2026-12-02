@@ -137,7 +137,7 @@ export function WeeklyPanel({ toast }: { toast: (m: string) => void }) {
         </div>
       )}
       <div className="sub wrap">
-        Up to {cfg.picks} jams from the last {cfg.windowDays} days · max {cfg.maxPerBand} per band
+        Up to {cfg.picks} jams from the last week ({cfg.windowDays} days if it’s slow) + This Week in History · max {cfg.maxPerBand} per band
         {Object.entries(cfg.bandLimits ?? {}).map(([b, n]) => ` · ${b} max ${n}`).join('')} · {cfg.newArtists} new artist
         {cfg.newArtists === 1 ? '' : 's'}
       </div>
@@ -223,7 +223,7 @@ export function WeeklyPanel({ toast }: { toast: (m: string) => void }) {
           </div>
           <div className="row-fields">
             <label>
-              Shows from the last
+              Reach back up to
               <select value={draft.windowDays} onChange={(e) => setDraft({ ...draft, windowDays: +e.target.value })}>
                 {[7, 10, 14, 21, 30].map((n) => <option key={n} value={n}>{n} days</option>)}
               </select>
@@ -329,7 +329,9 @@ function RunSummary({ run, owner, model, onReview }: { run: WeeklyRun; owner: bo
       ? `Researching… started ${when(run.startedAt)}`
       : run.status === 'error'
         ? `Last run failed (${when(run.startedAt)})`
-        : `${run.status === 'published' ? 'Published' : 'Ready'}: ${run.picks.filter((p) => !p.backup).length} picks${
+        : `${run.status === 'published' ? 'Published' : 'Ready'}: ${run.picks.filter((p) => !p.backup && p.kind !== 'history').length} picks${
+            run.picks.some((p) => p.kind === 'history') ? ' + history' : ''
+          }${
             run.picks.some((p) => p.backup) ? ` + ${run.picks.filter((p) => p.backup).length} backups` : ''
           } · ${when(run.finishedAt)}`;
   return (
@@ -357,6 +359,7 @@ function RunSummary({ run, owner, model, onReview }: { run: WeeklyRun; owner: bo
           {run.picks.map((p, i) => (
             <li key={i} className={p.backup ? 'backup' : ''}>
               {p.backup && <span className="sub">Backup · </span>}
+              {p.kind === 'history' && <span className="sub">This Week in History · </span>}
               <b>{p.artist}</b>
               {p.date ? ` · ${p.date}` : ''}
               {p.segment && p.segment.length > 1 ? ` · ★ ${p.segment.join(' > ')}` : p.highlight ? ` · ★ ${p.highlight}` : ''}
