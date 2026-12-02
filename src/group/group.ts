@@ -88,6 +88,12 @@ export const group = {
    * One box for any code: a sign-in code signs you in as yourself; the group
    * code joins (the server asks for a name first). Pasted old links work too.
    */
+  /** Owner locked out everywhere: sign in with the RECOVERY_KEY set in Cloudflare. */
+  async recoverOwner(key: string) {
+    const r = await api<MeInfo & { token: string }>('/recover', { key });
+    set(fromInfo(r.token, r));
+  },
+
   async useCode(code: string, name?: string): Promise<'signed-in' | 'need-name'> {
     const r = await api<(MeInfo & { token: string; kind: 'signed-in' }) | { kind: 'need-name' }>('/code', { code, name });
     if (r.kind === 'need-name') return 'need-name';

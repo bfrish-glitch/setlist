@@ -29,6 +29,8 @@ export interface GroupEnv {
   ANTHROPIC_API_KEY?: string;
   /** Only for local testing against a fake Claude. */
   ANTHROPIC_BASE_URL?: string;
+  /** Owner recovery key: the owner sets it in the Cloudflare dashboard if every device is signed out. */
+  RECOVERY_KEY?: string;
 }
 
 /**
@@ -160,6 +162,19 @@ export class Group extends DurableObject<GroupEnv> {
     if (method === 'POST' && path === '/join') return this.join(body);
     if (method === 'POST' && path === '/device/redeem') return this.redeemDevice(String(body.code ?? ''));
     if (method === 'POST' && path === '/code') return this.useCode(body);
+    if (method === 'POST' && path === '/recover') {
+      // Owner locked out of every device: they set RECOVERY_KEY in Cloudflare themselves, then type it here.
+      const key = this.env.RECOVERY_KEY;
+      if (!key || key.length < 12 || String(body.key ?? '').trim() !== key)
+        throw new ApiError(403, 'That recovery key didn’t match the one set in Cloudflare.');
+      const owner = this.sql
+        .exec<{ id: string; name: string; role: Member['role'] }>("SELECT id, name, role FROM members WHERE role = 'owner' ORDER BY rowid LIMIT 1")
+        .toArray()[0];
+      if (!owner) throw new ApiError(404, 'This group has no owner yet');
+      const token = rid(24);
+      this.sql.exec('INSERT INTO tokens (token_hash, member_id, created_at) VALUES (?, ?, ?)', await sha256(token), owner.id, now());
+      return { token, ...this.meInfo(owner) };
+    }
 
     // ---- everything else needs a member token ----
     const me = await this.auth(req);

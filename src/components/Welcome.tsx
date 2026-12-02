@@ -85,8 +85,47 @@ export function Welcome({ onStart, onSkip, onDone }: { onStart: () => void; onSk
         <button className="link small-link" onClick={onSkip}>
           Just look around
         </button>
+        {initialized !== false && <OwnerRecovery onDone={onDone} />}
       </div>
     </div>
+  );
+}
+
+/** Group owner signed out of every device: type the RECOVERY_KEY you set in Cloudflare. */
+function OwnerRecovery({ onDone }: { onDone: (msg: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [key, setKey] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  if (!open)
+    return (
+      <button className="link small-link owner-recover" onClick={() => setOpen(true)}>
+        Group owner and locked out?
+      </button>
+    );
+  return (
+    <form
+      className="code-entry"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setError(null);
+        try {
+          await group.recoverOwner(key);
+          onDone(`Welcome back, ${group.get()?.me.name}`);
+        } catch (err) {
+          setError(err instanceof Error ? err.message : 'That didn’t work');
+        }
+      }}
+    >
+      <p className="sub wrap welcome-hint">
+        In Cloudflare: Workers &amp; Pages → setlist-nugs → Settings → Variables and Secrets → add a secret named <b>RECOVERY_KEY</b>{' '}
+        (any phrase, 12+ characters). Then type the same phrase here.
+      </p>
+      <input value={key} onChange={(e) => setKey(e.target.value)} placeholder="Recovery key" autoCapitalize="off" autoCorrect="off" />
+      {error && <div className="empty error">{error}</div>}
+      <button className="primary" disabled={key.trim().length < 12}>
+        Sign in as owner
+      </button>
+    </form>
   );
 }
 
