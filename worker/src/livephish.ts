@@ -205,6 +205,30 @@ const toIso = (s: string) => {
   return m ? `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}` : '';
 };
 
+export interface LpListing {
+  id: string;
+  artist: string;
+  date: string;
+  venue: string;
+}
+
+const venueOf = (x: Release & Record<string, any>) => {
+  const v = x.venue ?? {};
+  const place = [v.city ?? x.venueCity, v.state ?? x.venueState].filter(Boolean).join(', ');
+  return [v.name ?? x.venueName ?? x.title, place].filter(Boolean).join(', ');
+};
+
+/** Every show LivePhish has from one year, newest first. */
+export async function lpYear(year: string): Promise<{ shows: LpListing[] }> {
+  if (!/^\d{4}$/.test(year)) throw new LpError(400, 'Year as YYYY');
+  const list = await catalog<{ items?: (Release & Record<string, any>)[] }>(`/releases?years=${year}&limit=500`);
+  const shows = (list.items ?? [])
+    .filter((x) => x.type === 'show' && x.performanceDate)
+    .map((x) => ({ id: String(x.id), artist: x.artist?.name ?? 'Phish', date: x.performanceDate.slice(0, 10), venue: venueOf(x) }))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  return { shows };
+}
+
 /** A show by date (and artist when given). LivePhish carries Phish and its members' bands. */
 export async function lpFind(date: string, artist = ''): Promise<{ show: LpShow }> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new LpError(400, 'Date as YYYY-MM-DD');

@@ -393,3 +393,11 @@ button svg { flex: none; vertical-align: -2px; }
 .fav-controls .play-side { margin: 0; }
 .fav-more { display: block; margin: 4px auto 10px; }
 .fav-controls .fav-play { width: auto; height: 38px; padding: 0 18px; font-size: 14px; }
+
+/* LivePhish browse */
+.year-chips { display: flex; gap: 6px; overflow-x: auto; padding: 0 16px 10px; scrollbar-width: none; }
+.year-chips::-webkit-scrollbar { display: none; }
+.year-chips .chip { flex: none; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--text); font: inherit; font-size: 13px; }
+.year-chips .chip.on { background: var(--accent); border-color: var(--accent); color: #24112E; font-weight: 700; }
+.lp-signin { display: flex; gap: 10px; align-items: center; justify-content: space-between; text-align: left; }
+.lp-signin button { white-space: nowrap; flex: none; }

@@ -1,4 +1,4 @@
-import { LpError, lpFind, lpLogin, lpRefresh, lpShow, lpStream } from './livephish';
+import { LpError, lpFind, lpLogin, lpRefresh, lpShow, lpStream, lpYear } from './livephish';
 /**
  * Setlist nugs.net relay (Cloudflare Worker).
  *
@@ -108,6 +108,8 @@ export default {
           return json(await lpRefresh(await req.json()));
         case 'GET /livephish/find':
           return json(await cached(req, () => lpFind(need(url, 'date'), url.searchParams.get('artist') ?? ''), 6 * 3600));
+        case 'GET /livephish/year':
+          return json(await cached(req, () => lpYear(need(url, 'year')), 3 * 3600));
         case 'GET /livephish/show':
           return json(await cached(req, () => lpShow(need(url, 'id')), 6 * 3600));
         case 'GET /livephish/stream':

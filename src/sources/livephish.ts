@@ -106,6 +106,12 @@ export interface LpSong {
   set: number;
   position: number;
 }
+export interface LpListing {
+  id: string;
+  artist: string;
+  date: string;
+  venue: string;
+}
 export interface LpShow {
   id: string;
   artist: string;
@@ -120,6 +126,7 @@ export const livephishApi = {
   find: (date: string, artist = '') =>
     relay<{ show: LpShow }>(`/livephish/find?date=${date}&artist=${encodeURIComponent(artist)}`).then((r) => r.show),
   show: (id: string) => relay<LpShow>(`/livephish/show?id=${encodeURIComponent(id)}`),
+  year: (year: number) => relay<{ shows: LpListing[] }>(`/livephish/year?year=${year}`).then((r) => r.shows),
 };
 
 /** Bands LivePhish carries: Phish and its members' projects. */
