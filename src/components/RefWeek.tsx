@@ -205,12 +205,31 @@ export function RefWeek({ model, toast }: { model: string; toast: (m: string) =>
                 </button>
                 {openTest === t.id && (
                   <div className="sub wrap">
-                    {t.picks.map((p, i) => (
-                      <div key={i}>
-                        {sc.marks[i] === null ? '?' : MARK[sc.marks[i] as 0 | 1 | 2]} {p.artist} {p.date?.slice(5).replace('-', '/')}
-                        {p.highlight ? ` · ${p.highlight}` : ''}
+                    {/* marks line up with the scored main picks only */}
+                    {t.picks
+                      .filter((p) => !p.backup && p.kind !== 'history')
+                      .map((p, i) => (
+                        <div key={`m${i}`}>
+                          {sc.marks[i] === null ? '?' : MARK[sc.marks[i] as 0 | 1 | 2]} {p.artist} {p.date?.slice(5).replace('-', '/')}
+                          {p.segment && p.segment.length > 1 ? ` · ${p.segment.join(' > ')}` : p.highlight ? ` · ${p.highlight}` : ''}
+                        </div>
+                      ))}
+                    {t.picks
+                      .filter((p) => p.kind === 'history')
+                      .map((p, i) => (
+                        <div key={`h${i}`} className="ref-extra">
+                          <b>This Week in History:</b> {p.artist} {p.date} {p.highlight ? `· ${p.highlight}` : ''}
+                        </div>
+                      ))}
+                    {t.picks.some((p) => p.backup) && (
+                      <div className="ref-extra dim">
+                        <b>Backups (used only if a pick can’t be played):</b>{' '}
+                        {t.picks
+                          .filter((p) => p.backup)
+                          .map((p) => `${p.artist} ${p.date?.slice(5).replace('-', '/') ?? ''}`)
+                          .join(', ')}
                       </div>
-                    ))}
+                    )}
                     {sc.missed.length > 0 && (
                       <div>
                         <b>Missed musts:</b> {sc.missed.map((m) => `${m.artist} ${m.date.slice(5).replace('-', '/')}`).join(', ')}

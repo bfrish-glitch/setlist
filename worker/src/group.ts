@@ -723,7 +723,7 @@ export class Group extends DurableObject<GroupEnv> {
 
   // ---- reference week: a frozen week you rate once, for scoring prompt changes ----
 
-  private refMeta(): { today: number; createdAt: number; fromRun: string; candidates: string } | null {
+  private refMeta(): { today: number; createdAt: number; fromRun: string; candidates: string; taped?: { artist: string; date: string }[] } | null {
     const m = this.getMeta('ref');
     return m ? JSON.parse(m) : null;
   }
@@ -766,7 +766,10 @@ export class Group extends DurableObject<GroupEnv> {
     const windowStart = new Date(today - (this.config().windowDays + 1) * 864e5).toISOString().slice(0, 10);
     const inWindow = (d: string | null | undefined): d is string => !!d && d >= windowStart && d <= end;
     this.sql.exec('DELETE FROM ref_shows');
-    this.setMeta('ref', JSON.stringify({ today, createdAt: now(), fromRun: run.id, candidates: candidatesText(cands) }));
+    this.setMeta(
+      'ref',
+      JSON.stringify({ today, createdAt: now(), fromRun: run.id, candidates: candidatesText(cands), taped: cands.shows.map((x) => ({ artist: x.artist, date: x.date })) }),
+    );
     const runs = this.sql
       .exec<Record<string, any>>("SELECT picks, considered FROM runs WHERE kind = 'weekly' AND started_at > ? ORDER BY started_at DESC LIMIT 20", today - 2 * 864e5)
       .toArray();
@@ -1011,7 +1014,14 @@ export class Group extends DurableObject<GroupEnv> {
         const examples = this.examples().filter((e) => !e.date || e.date < start || e.date > end).slice(0, 12);
         const custom = cfg.prompt !== DEFAULT_PROMPT;
         this.sql.exec('UPDATE runs SET label = ? WHERE id = ?', custom ? `custom prompt (v${cfg.promptVersion})` : `prompt v${cfg.promptVersion}`, id);
-        const t = await curate(this.env.ANTHROPIC_API_KEY!, cfg, [], base, ref.candidates, examples, ref.today);
+        // The frozen candidate text is all we kept; its SHOWS list still tells the model which shows have tapes.
+        let taped = ref.taped;
+        if (!taped) {
+          // References frozen before tapes were stored: read them from the run it was frozen from.
+          const row = this.sql.exec<{ candidates: string | null }>('SELECT candidates FROM runs WHERE id = ?', ref.fromRun).toArray()[0];
+          taped = row?.candidates ? (JSON.parse(row.candidates) as Candidates).shows.map((x) => ({ artist: x.artist, date: x.date })) : [];
+        }
+        const t = await curate(this.env.ANTHROPIC_API_KEY!, cfg, [], base, ref.candidates, examples, ref.today, taped);
         this.sql.exec(
           "UPDATE runs SET status = 'ready', finished_at = ?, picks = ?, dropped = ?, considered = ?, raw = ?, searches = ?, input_tokens = ?, output_tokens = ? WHERE id = ?",
           now(),
@@ -1045,6 +1055,8 @@ export class Group extends DurableObject<GroupEnv> {
               base,
               cands ? candidatesText(cands) : '',
               this.examples().slice(0, 12),
+              Date.now(),
+              cands?.shows.map((x) => ({ artist: x.artist, date: x.date })) ?? [],
             );
       if (res.considered) this.sql.exec('UPDATE runs SET considered = ? WHERE id = ?', JSON.stringify(res.considered), id);
       this.sql.exec(

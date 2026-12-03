@@ -407,3 +407,5 @@ button svg { flex: none; vertical-align: -2px; }
 .thumb { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; flex: none; background: rgba(255,255,255,0.06); display: inline-block; }
 .thumb.round { border-radius: 50%; }
 .album-sub { padding: 0 16px 6px; }
+.ref-extra { margin-top: 6px; }
+.ref-extra.dim { opacity: 0.6; }

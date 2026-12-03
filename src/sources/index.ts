@@ -7,6 +7,7 @@ import { apple } from './placeholders';
 import { youtube } from './youtube';
 import { archive } from './archive';
 import { livephish } from './livephish';
+import { bandcamp } from './bandcamp';
 
 export const sources: Record<SourceId, SourceAdapter> = {
   relisten,
@@ -16,9 +17,10 @@ export const sources: Record<SourceId, SourceAdapter> = {
   youtube,
   archive,
   livephish,
+  bandcamp,
 };
 
-export const sourceOrder: SourceId[] = ['relisten', 'nugs', 'livephish', 'youtube', 'archive', 'spotify', 'apple'];
+export const sourceOrder: SourceId[] = ['relisten', 'nugs', 'livephish', 'youtube', 'bandcamp', 'archive', 'spotify', 'apple'];
 
 export const canPlay = (id: SourceId) => sources[id].status() === 'ready';
 

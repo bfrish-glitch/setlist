@@ -133,6 +133,7 @@ const LINK_RANK: [RegExp, number][] = [
   [/(^|\.)tapes\.kglw\.net$/, 2],
   [/(^|\.)nugs\.net$/, 3],
   [/(^|\.)livephish\.com$/, 4],
+  [/^[a-z0-9-]+\.bandcamp\.com$/, 4],
   [/(^|\.)(youtube\.com|youtu\.be)$/, 5],
 ];
 function linkRank(url: string) {

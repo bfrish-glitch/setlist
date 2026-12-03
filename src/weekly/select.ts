@@ -2,7 +2,7 @@ import { normTitle, titleScore } from '../resolve/text';
 import type { Track } from '../types';
 
 /** Sources anyone can play without a subscription. */
-const FREE = new Set(['relisten', 'archive', 'youtube']);
+const FREE = new Set(['bandcamp', 'relisten', 'archive', 'youtube']);
 export const hasFreeSource = (t: Pick<Track, 'source' | 'alts'>) => FREE.has(t.source) || (t.alts ?? []).some((a) => FREE.has(a.source));
 
 /** Where a praised segue run sits in the show's tracks, or null if it can't be pinned down. */

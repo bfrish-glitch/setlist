@@ -6,6 +6,7 @@ import { SERVER } from '../config';
 import { bestSource, relistenApi, toTrack, venueLine, type RelistenArtist } from '../sources/relisten';
 import { nugs, nugsApi, nugsToTrack } from '../sources/nugs';
 import { livephishApi, lpToTrack, onLivePhish, type LpShow } from '../sources/livephish';
+import { bandcampTracks, fetchBandcamp } from '../sources/bandcamp';
 import { findDate, normArtist, normTitle, pairSetlists, shortNote, toIsoDate, type RawPick } from './text';
 
 /**
@@ -475,6 +476,15 @@ async function fromLink(link: string, context?: string): Promise<Pick> {
     return finish(link, context, base, await crossMatch(base), parts[4]);
   }
 
+  if (/^[a-z0-9-]+\.bandcamp\.com$/.test(host) && /^\/(album|track)\//.test(u.pathname)) {
+    // Studio or live releases straight from the band; no tape to cross-match.
+    const rel = await fetchBandcamp(link);
+    const tracks = bandcampTracks(rel);
+    if (!tracks.length) throw new Error('That Bandcamp release has streaming turned off');
+    const base: ShowData = { source: 'bandcamp', showId: rel.url, artist: rel.artist, date: rel.date, venue: rel.title, tracks };
+    return finish(link, context, base, []);
+  }
+
   if (/(^|\.)(nugs\.net|livephish\.com)$/.test(host)) {
     const id =
       /release\/(\d+)/.exec(u.pathname)?.[1] ??
@@ -510,7 +520,7 @@ async function fromLink(link: string, context?: string): Promise<Pick> {
     const why = e instanceof Error ? e.message : '';
     throw new Error(
       /bandcamp/.test(host)
-        ? 'Bandcamp can’t be played in Setlist. Try the YouTube link instead.'
+        ? 'That Bandcamp link isn’t an album or track page'
         : `Couldn’t play ${host} directly, and ${why.charAt(0).toLowerCase()}${why.slice(1)}`,
     );
   }

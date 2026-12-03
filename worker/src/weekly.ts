@@ -230,7 +230,7 @@ Also report every candidate show you looked at in "considered", with picked or p
 
 Do not repeat these shows from previous weeks: {{already}}`;
 
-export const DEFAULT_PROMPT = `Today is {{today}}. Build this week's listen list: the best live jam-band and bluegrass/jamgrass jams, plus one "This Week in History" pick.
+export const DEFAULT_PROMPT_V9 = `Today is {{today}}. Build this week's listen list: the best live jam-band and bluegrass/jamgrass jams, plus one "This Week in History" pick.
 
 WINDOW: Focus on shows played {{weekStart}} to {{today}}. Only if that week can't give you {{picks}} good picks, reach back as far as {{windowStart}}. Nothing older, except the history pick.
 
@@ -263,6 +263,39 @@ Also report every candidate show you looked at in "considered", with picked or p
 
 ALREADY FEATURED in earlier weeks (these exact jams). You may pick a different jam from the same show, but never the same song or run again: {{already}}`;
 
+export const DEFAULT_PROMPT = `Today is {{today}}. Build this week's listen list: the best live jam-band and bluegrass/jamgrass jams, plus one "This Week in History" pick.
+
+WINDOW: Focus on shows played {{weekStart}} to {{today}}. Only if that week can't give you {{picks}} good picks, reach back as far as {{windowStart}}. Nothing older, except the history pick.
+
+Below is a CANDIDATE LIST gathered automatically this morning: recap and review headlines from music sites, and a SHOWS list of shows that already have a tape up (from the archives). Treat every show it mentions as a candidate. It can miss things, so you may add shows you find yourself.
+
+{{candidates}}
+
+BUDGET: at most 8 web searches and 8 page fetches.
+
+STEP 1: From the candidate list, write down every distinct show in the window (artist + date + city). Headlines usually name the band and city; use the shows list or the article to pin the date. Don't drop a show just because only a headline mentions it.
+
+STEP 2: Read the most promising coverage. Fetch up to 6 recap/review pages from the list (prefer ones that single out a jam or call a show a standout), plus https://elgoose.net/reviews/ if Goose played and https://phish.net/ if Phish or Trey Anastasio Band played. Use searches to find fan or critical takes on your top candidates, to check watchlist bands with no coverage ({{watchlist}}), and to find recordings (STEP 4).
+
+STEP 3: Score each candidate.
+Strong: 2+ independent sources praise the same show or jam; fan reviews say "best of tour"; a reviewer singles out a jam over about 18 minutes; jam-chart inclusion; a big guest sit-in that reviewers rave about.
+Medium: notable segues or sandwiches, a bust-out after a gap of more than about 100 shows, a debut, a meaningful guest.
+Weak: one descriptive press recap, band PR, livestream promotion.
+Negative: "flat", "sloppy", "choppy", "lacked direction", "didn't go deep", "cover-heavy", a cut set. Downgrade the show, or use only its praised segment.
+
+STEP 4: MAKE SURE PEOPLE CAN LISTEN. A show only counts if a recording of it exists that people can play: it's in the SHOWS list, or you found a link to its audio (archive.org, Relisten, phish.in, tapes.kglw.net, nugs/LivePhish, a YouTube video of that show, Bandcamp). Put that recording link first in links. A show in the SHOWS list already counts; it needs no extra link. Review and news sites (JamBase, Relix, Live For Live Music, Glide, NYS Music, Substack reviews, elgoose or phish.net setlist pages) are never listen links, even when they embed a video, and a short highlights clip is not a recording. A great review with no findable recording is not a pick: list it in "considered" as passed, "no recording yet". The app drops any pick without one.
+
+STEP 5: Aim for {{picks}} picks. Fill the list in this order: strong, then medium, then solid shows backed by one good recap, then [curio] picks: shows with no written recap yet but a real signal (fan raves, a big guest sit-in, a debut or long bust-out, a notable segue on the setlist). "No recap found" alone is not a reason to pass while you're under the target; pass only on shows people panned, shows with no signal, and shows with no recording. Rules: at most {{maxPerBand}} jams per band{{bandLimits}}, counting the history pick and backups; a band limited to 1 only makes the list with a [consensus] show (otherwise leave it off); at least 1 bluegrass/jamgrass pick when one qualifies; and up to {{newArtists}} emerging artist backed by two sources.
+For each pick name ONE highlight song: the specific jam the sources praise, or, if they praise the whole show, its standout jam from the setlist (never a set break, tuning or banter). Set highlight to null only when no setlist is published yet. When the praise is for a segue run (for example Moby > POP > Creatures > The Old Man's Boat), set segment to the whole run in setlist order and highlight to its centerpiece; the app plays the full run. Explain why in one or two sentences crediting the sources, starting with the strength in brackets: [consensus], [solid] or [curio]. Note critical remarks as caveats. Links: the recording first, then the best review.
+
+STEP 6: THIS WEEK IN HISTORY. Add one extra pick with "kind":"history": a celebrated jam played {{historyRange}} in an earlier year, by a watchlist band or a jam-band classic (Grateful Dead, Allman Brothers and the like). Choose one with a real reputation (jam charts, fan consensus, a famous show) and a recording on archive.org, Relisten, phish.in or YouTube. Its why starts with [history] and says the year and why it's legendary. Don't reuse a history pick from earlier weeks.
+
+STEP 7: BACKUPS. After your picks and the history pick, add up to 4 BACKUP show picks in ranked order (same rules). The app swaps one in when a pick turns out to have no recording anyone can play. Shows from the last 2 or 3 days often have no tape yet, so on close calls prefer a show that already has one. Never include a show people panned.
+
+Also report every candidate show you looked at in "considered", with picked or passed and a few words on why.
+
+ALREADY FEATURED in earlier weeks (these exact jams). You may pick a different jam from the same show, but never the same song or run again: {{already}}`;
+
 const OUTPUT_RULES = `
 
 When you're done researching, reply with ONLY a JSON object inside <picks></picks> tags, no other text, in exactly this shape:
@@ -270,7 +303,7 @@ When you're done researching, reply with ONLY a JSON object inside <picks></pick
 Then, after the picks list but inside the same JSON object, add "considered":[{"artist":"Goose","date":"2026-11-19","decision":"passed","reason":"Goose limit: 11/20 had stronger reviews"}] covering every candidate show you evaluated (picked or passed), at most 30.
 Rules: date is YYYY-MM-DD or null; highlight is the exact song title as it appears on setlists, or null; segment is the praised segue run in setlist order when the jam is a run of songs (A > B > C), otherwise null; order the list as main picks, then the history pick, then backups in ranked order; put the most directly playable link first, then the review link.`;
 
-export const PROMPT_VERSION = 9;
+export const PROMPT_VERSION = 10;
 
 export const DEFAULT_CONFIG: WeeklyConfig = {
   enabled: true,
@@ -305,7 +338,7 @@ export function upgradeConfig(saved: Partial<WeeklyConfig> & { bands?: string[];
   const cfg = { ...DEFAULT_CONFIG, ...saved } as WeeklyConfig & { bands?: string[]; showsPerBand?: number };
   if (!saved.promptVersion || saved.promptVersion < PROMPT_VERSION) {
     // Keep a prompt the owner wrote themselves; replace an untouched old default.
-    if (!saved.prompt || saved.prompt === DEFAULT_PROMPT_V1 || saved.prompt === DEFAULT_PROMPT_V2 || saved.prompt === DEFAULT_PROMPT_V3 || saved.prompt === DEFAULT_PROMPT_V4 || saved.prompt === DEFAULT_PROMPT_V5 || saved.prompt === DEFAULT_PROMPT_V6 || saved.prompt === DEFAULT_PROMPT_V7 || saved.prompt === DEFAULT_PROMPT_V8) cfg.prompt = DEFAULT_PROMPT;
+    if (!saved.prompt || saved.prompt === DEFAULT_PROMPT_V1 || saved.prompt === DEFAULT_PROMPT_V2 || saved.prompt === DEFAULT_PROMPT_V3 || saved.prompt === DEFAULT_PROMPT_V4 || saved.prompt === DEFAULT_PROMPT_V5 || saved.prompt === DEFAULT_PROMPT_V6 || saved.prompt === DEFAULT_PROMPT_V7 || saved.prompt === DEFAULT_PROMPT_V8 || saved.prompt === DEFAULT_PROMPT_V9) cfg.prompt = DEFAULT_PROMPT;
     // Side B handles new artists now; don't double up on Mondays.
     if ((saved.promptVersion ?? 0) < 3) cfg.newArtists = 0;
     cfg.promptVersion = PROMPT_VERSION;
@@ -454,13 +487,40 @@ export interface Dropped {
   reason: string;
 }
 
+/** Places you can actually hear a show. Review and news sites never count, even with an embedded clip. */
+const LISTEN_HOST =
+  /(^|\.)(archive\.org|relisten\.net|phish\.in|tapes\.kglw\.net|nugs\.net|livephish\.com|youtube\.com|youtu\.be|bandcamp\.com|spotify\.com|soundcloud\.com)$/;
+export function isListenLink(url: string) {
+  try {
+    const h = new URL(url).hostname.toLowerCase();
+    // nugs' affiliate links (nugsnetenterprisesinc.pxf.io) are nugs too.
+    return LISTEN_HOST.test(h) || /nugs/.test(h);
+  } catch {
+    return false;
+  }
+}
+
+/** A show with a tape up (from the candidate SHOWS list). */
+export interface TapedShow {
+  artist: string;
+  date: string;
+}
+
 export function enforce(
   picks: WeeklyPick[],
   cfg: WeeklyConfig,
   now = Date.now(),
   dropped: Dropped[] = [],
   already: AlreadyJam[] = [],
+  taped: TapedShow[] = [],
 ): WeeklyPick[] {
+  const sameBand = (a: string, b: string) => {
+    const x = bandKey(a);
+    const y = bandKey(b);
+    return x.length >= 4 && y.length >= 4 && (x.startsWith(y) || y.startsWith(x));
+  };
+  const hasRecording = (p: WeeklyPick) =>
+    p.links.some(isListenLink) || (!!p.date && taped.some((t) => t.date === p.date && sameBand(t.artist, p.artist)));
   const start = new Date(now - (cfg.windowDays + 1) * 864e5).toISOString().slice(0, 10);
   const end = new Date(now + 864e5).toISOString().slice(0, 10);
   // "King Gizzard" and "King Gizzard & The Lizard Wizard" are the same band:
@@ -514,6 +574,10 @@ export function enforce(
       }
     } else if (p.kind === 'show' && p.date && (p.date < start || p.date > end)) {
       drop(p, `outside the ${cfg.windowDays}-day window`);
+      continue;
+    }
+    if (p.kind !== 'new_artist' && !hasRecording(p)) {
+      drop(p, 'no recording link (review sites like JamBase or Relix don’t count)');
       continue;
     }
     if (p.kind !== 'new_artist' && repeat(p)) {
@@ -624,6 +688,7 @@ export async function curate(
   candidates = '',
   examples: Example[] = [],
   at = Date.now(),
+  taped: TapedShow[] = [],
 ): Promise<CurateResult> {
   const alreadyText = already.map((a) => `${a.artist}${a.date ? ` ${a.date}` : ''}: ${a.songs.length ? a.songs.join(' > ') : 'the whole show'}`);
   const { text, tool, ...total } = await callClaude(apiKey, cfg.model, buildPrompt(cfg, alreadyText, candidates, examples, at), baseUrl);
@@ -654,7 +719,7 @@ export async function curate(
     }))
     .filter((p) => p.artist);
   const dropped: Dropped[] = [];
-  const kept = enforce(picks, cfg, at, dropped, already);
+  const kept = enforce(picks, cfg, at, dropped, already, taped);
   return { picks: kept, dropped, considered, raw: text.slice(0, 20000), tool, ...total };
 }
 

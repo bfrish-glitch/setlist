@@ -1,3 +1,4 @@
+import { BcError, bandcampRelease } from './bandcamp';
 import { LpError, lpFind, lpLogin, lpRefresh, lpShow, lpStream, lpYear } from './livephish';
 /**
  * Setlist nugs.net relay (Cloudflare Worker).
@@ -91,6 +92,9 @@ export default {
           return json(await show(bearer(req), need(url, 'id')));
         case 'GET /resolve/youtube':
           return json(await youtubeMeta(need(url, 'id')));
+        case 'GET /resolve/bandcamp':
+          // Stream links expire, so only a short cache.
+          return json(await cached(req, () => bandcampRelease(need(url, 'url')), 20 * 60));
         case 'GET /resolve/archive':
           return json(await cached(req, () => archiveItem(need(url, 'id'))));
         case 'GET /resolve/archive-search':
@@ -120,6 +124,7 @@ export default {
     } catch (e) {
       if (e instanceof HttpError) return json({ error: e.message, code: e.code }, e.status);
       if (e instanceof LpError) return json({ error: e.message, code: e.code }, e.status);
+      if (e instanceof BcError) return json({ error: e.message }, e.status);
       return json({ error: e instanceof Error ? e.message : 'Relay error' }, 502);
     }
   },
