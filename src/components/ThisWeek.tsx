@@ -154,7 +154,7 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
             <div className="side-b-label history-label">Rewind</div>
             <h2 className="side-b-title history-title">This Week in History</h2>
             <div className="week-sub">
-              {history[0].artist} · {(history[0].subtitle ?? '').split(' · ').slice(0, 2).join(' · ')}
+              {history[0].artist} · {historyWhen(history[0].subtitle)}
             </div>
           </div>
           <button className="play-side history-play" onClick={() => player.playQueue(history, 0)}>
@@ -256,6 +256,16 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
       )}
     </>
   );
+}
+
+/** "Nov 29, 1997 · 29 years ago · The Centrum" from a "1997-11-29 · The Centrum" subtitle. */
+function historyWhen(subtitle?: string) {
+  const [d, ...rest] = (subtitle ?? '').split(' · ');
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d ?? '');
+  if (!m) return subtitle ?? '';
+  const when = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  const ago = new Date().getFullYear() - +m[1];
+  return [when, `${ago} year${ago === 1 ? '' : 's'} ago`, ...rest.slice(0, 1)].join(' · ');
 }
 
 function WeekHeader({ title, sub }: { title: string; sub: string }) {
