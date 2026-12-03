@@ -14,9 +14,21 @@ type View =
   | { kind: 'artist'; artist: SpotifyArtist }
   | { kind: 'album'; album: SpotifyAlbum; from?: View };
 
-export function SpotifyBrowse({ onAdd, switcher }: { onAdd: (t: Track[]) => void; switcher: ReactNode }) {
+export function SpotifyBrowse({
+  onAdd,
+  switcher,
+  jump,
+}: {
+  onAdd: (t: Track[]) => void;
+  switcher: ReactNode;
+  jump?: { artist?: SpotifyArtist; album?: SpotifyAlbum; n: number } | null;
+}) {
   useSourcesVersion();
   const [stack, setStack] = useState<View[]>([{ kind: 'home' }]);
+  useEffect(() => {
+    if (jump?.album) setStack([{ kind: 'home' }, { kind: 'album', album: jump.album }]);
+    else if (jump?.artist) setStack([{ kind: 'home' }, { kind: 'artist', artist: jump.artist }]);
+  }, [jump?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   const view = stack[stack.length - 1];
   const setView = (v: View) => setStack((s) => [...s, v]);
   const home = () => setStack((s) => (s.length > 1 ? s.slice(0, -1) : s));

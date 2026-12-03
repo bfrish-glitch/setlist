@@ -416,3 +416,12 @@ button svg { flex: none; vertical-align: -2px; }
 .history-label { color: var(--accent); }
 .history-title { color: var(--accent); }
 .play-side.history-play { background: transparent; color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+
+/* All search */
+.all-hint { line-height: 1.6; }
+.all-results section { margin-bottom: 14px; }
+.all-head { display: flex; align-items: center; gap: 8px; padding: 6px 16px 4px; }
+.all-head .badge, .all-found .badge { color: #fff; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px; }
+.all-signin { display: block; padding: 4px 16px 8px; }
+.all-found { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 2px; }
+.segmented button { padding-left: 8px; padding-right: 8px; }

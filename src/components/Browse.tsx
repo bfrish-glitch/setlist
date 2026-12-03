@@ -1,8 +1,9 @@
 import { PlayIcon } from './Icons';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { SpotifyBrowse } from './SpotifyBrowse';
 import { NugsBrowse } from './NugsBrowse';
 import { LivePhishBrowse } from './LivePhishBrowse';
+import { AllSearch, type Jump } from './AllSearch';
 import type { Track } from '../types';
 import {
   bestSource,
@@ -22,8 +23,8 @@ type View =
   | { kind: 'year'; artist: RelistenArtist; year: string }
   | { kind: 'show'; artist: RelistenArtist; show: RelistenShow };
 
-type Catalog = 'relisten' | 'nugs' | 'livephish' | 'spotify';
-const catalogNames: Record<Catalog, string> = { relisten: 'Relisten', nugs: 'nugs', livephish: 'LivePhish', spotify: 'Spotify' };
+type Catalog = 'all' | 'relisten' | 'nugs' | 'livephish' | 'spotify';
+const catalogNames: Record<Catalog, string> = { all: 'All', relisten: 'Relisten', nugs: 'nugs', livephish: 'LivePhish', spotify: 'Spotify' };
 
 export function Browse({
   onAdd,
@@ -32,10 +33,17 @@ export function Browse({
   onAdd: (tracks: Track[], name?: string) => void;
   onNugsLogin: (service?: 'nugs' | 'livephish') => void;
 }) {
-  const [catalog, setCatalog] = useState<Catalog>('relisten');
+  const [catalog, setCatalog] = useState<Catalog>('all');
+  // A result tapped in All opens that service's tab at the right page.
+  const [jump, setJump] = useState<(Jump & { n: number }) | null>(null);
+  const go = (j: Jump) => {
+    if (j.to === 'login') return onNugsLogin(j.service);
+    setJump({ ...j, n: Date.now() });
+    setCatalog(j.to);
+  };
   const switcher = (
     <div className="segmented">
-      {(['relisten', 'nugs', 'livephish', 'spotify'] as const).map((c) => (
+      {(['all', 'relisten', 'nugs', 'livephish', 'spotify'] as const).map((c) => (
         <button key={c} className={catalog === c ? 'on' : ''} onClick={() => setCatalog(c)}>
           {catalogNames[c]}
         </button>
@@ -45,24 +53,38 @@ export function Browse({
   // Both stay mounted so each keeps its place when you flip between them.
   return (
     <>
+      <div hidden={catalog !== 'all'}>
+        <AllSearch onAdd={onAdd} switcher={switcher} onJump={go} />
+      </div>
       <div hidden={catalog !== 'relisten'}>
-        <RelistenBrowse onAdd={onAdd} switcher={switcher} />
+        <RelistenBrowse onAdd={onAdd} switcher={switcher} jump={jump?.to === 'relisten' ? jump : null} />
       </div>
       <div hidden={catalog !== 'nugs'}>
-        <NugsBrowse onAdd={onAdd} switcher={switcher} onLogin={() => onNugsLogin('nugs')} />
+        <NugsBrowse onAdd={onAdd} switcher={switcher} onLogin={() => onNugsLogin('nugs')} jump={jump?.to === 'nugs' ? jump : null} />
       </div>
       <div hidden={catalog !== 'livephish'}>
         <LivePhishBrowse onAdd={onAdd} switcher={switcher} onLogin={() => onNugsLogin('livephish')} />
       </div>
       <div hidden={catalog !== 'spotify'}>
-        <SpotifyBrowse onAdd={onAdd} switcher={switcher} />
+        <SpotifyBrowse onAdd={onAdd} switcher={switcher} jump={jump?.to === 'spotify' ? jump : null} />
       </div>
     </>
   );
 }
 
-function RelistenBrowse({ onAdd, switcher }: { onAdd: (tracks: Track[]) => void; switcher: ReactNode }) {
+function RelistenBrowse({
+  onAdd,
+  switcher,
+  jump,
+}: {
+  onAdd: (tracks: Track[]) => void;
+  switcher: ReactNode;
+  jump: (Extract<Jump, { to: 'relisten' }> & { n: number }) | null;
+}) {
   const [stack, setStack] = useState<View[]>([{ kind: 'artists' }]);
+  useEffect(() => {
+    if (jump) setStack([{ kind: 'artists' }, { kind: 'artist', artist: jump.artist }]);
+  }, [jump?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   const view = stack[stack.length - 1];
   const push = (v: View) => setStack((s) => [...s, v]);
   const back = () => setStack((s) => s.slice(0, -1));

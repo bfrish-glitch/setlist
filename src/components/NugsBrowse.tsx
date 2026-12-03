@@ -9,9 +9,19 @@ import { useAsync } from './useAsync';
 
 type View = { kind: 'home' } | { kind: 'artist'; artist: NugsArtist } | { kind: 'show'; show: NugsShow };
 
-export function NugsBrowse(props: { onAdd: (t: Track[]) => void; switcher: ReactNode; onLogin: () => void }) {
+export function NugsBrowse(props: {
+  onAdd: (t: Track[]) => void;
+  switcher: ReactNode;
+  onLogin: () => void;
+  jump?: { artist?: NugsArtist; show?: NugsShow; n: number } | null;
+}) {
   useSourcesVersion();
   const [stack, setStack] = useState<View[]>([{ kind: 'home' }]);
+  useEffect(() => {
+    const j = props.jump;
+    if (j?.show) setStack([{ kind: 'home' }, { kind: 'show', show: j.show }]);
+    else if (j?.artist) setStack([{ kind: 'home' }, { kind: 'artist', artist: j.artist }]);
+  }, [props.jump?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   const view = stack[stack.length - 1];
   const push = (v: View) => setStack((s) => [...s, v]);
   const back = () => setStack((s) => s.slice(0, -1));
