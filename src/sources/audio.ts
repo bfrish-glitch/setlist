@@ -37,17 +37,22 @@ class SharedAudio {
     a.addEventListener('timeupdate', onTime);
     a.addEventListener('ended', onEnded);
     a.addEventListener('play', onPlay);
+    // 'playing' fires once audio actually flows; iOS can drop 'play' when the source switches mid-start.
+    a.addEventListener('playing', onPlay);
     a.addEventListener('pause', onPause);
     a.addEventListener('error', onError);
     this.detach = () => {
       a.removeEventListener('timeupdate', onTime);
       a.removeEventListener('ended', onEnded);
       a.removeEventListener('play', onPlay);
+      a.removeEventListener('playing', onPlay);
       a.removeEventListener('pause', onPause);
       a.removeEventListener('error', onError);
     };
     a.src = url;
     await a.play();
+    // play() resolved: report the real state even if no event made it through.
+    if (!a.paused) ev.onPlayingChange(true);
   }
 
   pause() {

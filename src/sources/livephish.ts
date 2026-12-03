@@ -183,9 +183,10 @@ class LivePhishAdapter implements SourceAdapter {
   async play(track: Track, ev: PlaybackEvents) {
     const tryFormat = async (format: string) => {
       const r = await authed<{ url: string; format: string }>(`/livephish/stream?trackId=${encodeURIComponent(track.sourceId)}&format=${format}`);
+      await sharedAudio.play(r.url, track.durationSec, ev, 'LivePhish stream failed to load');
+      // Update the "last: ALAC/AAC" note only after it's playing, so the UI doesn't churn mid-start.
       this.lastFormat = r.format;
       notifySourcesChanged();
-      await sharedAudio.play(r.url, track.durationSec, ev, 'LivePhish stream failed to load');
     };
     if (wantLossless()) {
       try {

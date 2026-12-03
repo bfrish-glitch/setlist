@@ -201,7 +201,13 @@ class PlayerEngine {
       await sources[track.source].play(track, {
         onTime: (positionSec, durationSec) => {
           if (!live() || this.startAt) return; // ignore the 0:00 ticks before the resume seek lands
-          this.set({ positionSec, durationSec: durationSec || this.state.durationSec });
+          // Time moving forward means it's playing, whatever events got lost on the way.
+          const moving = positionSec > this.state.positionSec && positionSec > 0;
+          this.set({
+            positionSec,
+            durationSec: durationSec || this.state.durationSec,
+            ...(moving && this.state.loading ? { loading: false, playing: true } : {}),
+          });
           this.save();
         },
         onEnded: () => live() && this.next(),
