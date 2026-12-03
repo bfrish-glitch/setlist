@@ -103,6 +103,10 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
   const favTracks = favs.slice(0, favOpen ? 50 : 10).map((f) => f.track);
   const commentTrack = [...week.tracks, ...(sideB?.tracks ?? []), ...favTracks].find((t) => t.key === commentsFor);
   const total = week.tracks.reduce((n, t) => n + (duration(t) ?? 0), 0);
+  // This Week in History gets its own section; Side A is the week's jams.
+  const isHistory = (t: Track) => !!t.history || /^This Week in History ·/.test(t.note ?? '');
+  const sideA = week.tracks.filter((t) => !isHistory(t));
+  const history = week.tracks.filter(isHistory);
 
   return (
     <>
@@ -111,7 +115,7 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
         sub={`${week.name} · ${week.tracks.length} song${week.tracks.length === 1 ? "" : "s"}${total ? ` · ${fmt(total)}` : ''}`}
       />
       <SetupCard onGoServices={onGoServices} />
-      <button className="play-side" disabled={!week.tracks.length} onClick={() => player.playQueue(week.tracks, 0)}>
+      <button className="play-side" disabled={!sideA.length} onClick={() => player.playQueue(sideA, 0)}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <path d="M7 4.5v15l13-7.5z" />
         </svg>
@@ -119,7 +123,7 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
       </button>
 
       <StubList
-        tracks={week.tracks}
+        tracks={sideA}
         nowKey={nowKey}
         playing={playing}
         onComments={setCommentsFor}
@@ -143,6 +147,31 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
         </button>
       )}
       {missing && <MissedSheet week={week} onClose={() => setMissing(false)} />}
+
+      {history.length > 0 && (
+        <div className="history-sec">
+          <div className="side-b-head">
+            <div className="side-b-label history-label">Rewind</div>
+            <h2 className="side-b-title history-title">This Week in History</h2>
+            <div className="week-sub">
+              {history[0].artist} · {(history[0].subtitle ?? '').split(' · ').slice(0, 2).join(' · ')}
+            </div>
+          </div>
+          <button className="play-side history-play" onClick={() => player.playQueue(history, 0)}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M7 4.5v15l13-7.5z" />
+            </svg>
+            Play the {(history[0].subtitle ?? '').slice(0, 4) || 'classic'} jam
+          </button>
+          <StubList
+            tracks={history.map((t) => ({ ...t, note: t.note?.replace(/^This Week in History · \d{4}: /, '') }))}
+            nowKey={nowKey}
+            playing={playing}
+            onComments={setCommentsFor}
+            offset={5}
+          />
+        </div>
+      )}
 
       {sideB && (
         <>
@@ -280,6 +309,11 @@ function StubList(props: {
                 {on && playing ? '♪' : n + 1}
               </span>
               <span className="stub-main" style={{ borderRightColor: c.dash }}>
+                {t.backup && (
+                  <span className="stub-tag" style={{ color: c.ink, borderColor: c.dash }} title="A top pick had no recording anyone could play, so this backup took its spot">
+                    Backup pick
+                  </span>
+                )}
                 <span className="stub-title">{title}</span>
                 <span className="stub-sub">
                   {t.artist}

@@ -36,6 +36,10 @@ export interface Track {
   social?: { fire: string[]; listened: string[]; comments: number };
   /** Songs from one praised segue run share this, so they show as one ticket. */
   run?: string;
+  /** Weekly picks: a ranked backup that filled a slot a top pick couldn't. */
+  backup?: boolean;
+  /** Weekly picks: the This Week in History pick (gets its own section). */
+  history?: boolean;
 }
 
 /**

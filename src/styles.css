@@ -409,3 +409,10 @@ button svg { flex: none; vertical-align: -2px; }
 .album-sub { padding: 0 16px 6px; }
 .ref-extra { margin-top: 6px; }
 .ref-extra.dim { opacity: 0.6; }
+.stub-tag { display: inline-block; align-self: flex-start; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; border: 1.5px dashed; margin-bottom: 4px; }
+
+/* This Week in History */
+.history-sec { margin-top: 22px; padding-top: 6px; background: linear-gradient(180deg, rgba(255,138,61,0.10), rgba(255,138,61,0) 70%); border-top: 1px solid var(--line); }
+.history-label { color: var(--accent); }
+.history-title { color: var(--accent); }
+.play-side.history-play { background: transparent; color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }

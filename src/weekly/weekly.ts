@@ -216,6 +216,10 @@ export async function publishWeek(run: WeeklyRun, tracks: Track[], missed: strin
   return p;
 }
 
+/** Label songs from a backup pick or the history pick, so the week can show them apart. */
+export const markPick = (t: Track, p: WeeklyPick): Track =>
+  p.backup ? { ...t, backup: true } : p.kind === 'history' ? { ...t, history: true } : t;
+
 let busy = false;
 
 /** Build one run's playlist on this phone. Returns a toast message or null. */
@@ -232,7 +236,8 @@ async function publishOne(run: WeeklyRun, onProgress?: (msg: string) => void): P
     }),
   );
   const chosen = choosePicks(run.picks, built);
-  const tracks = chosen.flatMap((i) => built[i]);
+  // Backups that filled a slot carry a label, so listeners know they're second-tier picks.
+  const tracks = chosen.flatMap((i) => built[i].map((t) => markPick(t, run.picks[i])));
   const missed = run.picks.flatMap((p, i) =>
     p.backup || chosen.includes(i)
       ? []

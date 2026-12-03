@@ -8,6 +8,7 @@ import {
   resolveWeeklyPick,
   songsFor,
   choosePicks,
+  markPick,
   runName,
   weeklyApi,
   type DiscoveryConfig,
@@ -461,7 +462,7 @@ function ReviewSheet({ run, onClose }: { run: WeeklyRun; onClose: (msg?: string)
 
   // Same rule as auto-publish: playable picks first, backups fill the gaps.
   const chosen = rows ? choosePicks(run.picks, rows.map((r) => r.tracks)) : [];
-  const tracks = chosen.flatMap((i) => rows![i].tracks);
+  const tracks = chosen.flatMap((i) => rows![i].tracks.map((t) => markPick(t, run.picks[i])));
   const missed = rows?.filter((_r, i) => !run.picks[i].backup && !chosen.includes(i)).map((r) => r.label) ?? [];
 
   return (
