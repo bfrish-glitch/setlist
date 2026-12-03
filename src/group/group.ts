@@ -22,6 +22,8 @@ interface Session {
   invite: string | null;
   /** The short group code friends type to join. */
   joinCode?: string;
+  /** Owner only: feedback nobody has read yet. */
+  unreadFeedback?: number;
 }
 
 const KEY = 'setlist.group.v1';
@@ -68,8 +70,15 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
   return j as T;
 }
 
-type MeInfo = { me: Member; members: Member[]; invite: string | null; joinCode?: string };
-const fromInfo = (token: string, r: MeInfo): Session => ({ token, me: r.me, members: r.members, invite: r.invite, joinCode: r.joinCode });
+type MeInfo = { me: Member; members: Member[]; invite: string | null; joinCode?: string; unreadFeedback?: number };
+const fromInfo = (token: string, r: MeInfo): Session => ({
+  token,
+  me: r.me,
+  members: r.members,
+  invite: r.invite,
+  joinCode: r.joinCode,
+  unreadFeedback: r.unreadFeedback,
+});
 
 export const group = {
   subscribe(fn: () => void) {
@@ -124,6 +133,15 @@ export const group = {
     set(fromInfo(r.token, r));
     return r.me;
   },
+
+  sendFeedback: (text: string, context: string) => api<{ ok: true }>('/feedback', { text, context }),
+  feedbackList: () =>
+    api<{ items: { id: string; from: string; text: string; context: string | null; at: number; read: boolean }[] }>('/feedback/list'),
+  async markFeedbackRead() {
+    await api('/feedback/read', {});
+    if (session) set({ ...session, unreadFeedback: 0 });
+  },
+  deleteFeedback: (id: string) => api('/feedback/delete', { id }),
 
   async refresh() {
     if (!session) return;

@@ -119,6 +119,10 @@ export class Group extends DurableObject<GroupEnv> {
       CREATE TABLE IF NOT EXISTS ref_shows (
         id TEXT PRIMARY KEY, artist TEXT NOT NULL, date TEXT NOT NULL, venue TEXT, rating INTEGER, created_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS feedback (
+        id TEXT PRIMARY KEY, member_id TEXT NOT NULL, text TEXT NOT NULL, context TEXT,
+        created_at INTEGER NOT NULL, read_at INTEGER
+      );
       CREATE TABLE IF NOT EXISTS examples (
         id TEXT PRIMARY KEY, artist TEXT NOT NULL, date TEXT, venue TEXT, song TEXT,
         why TEXT, link TEXT, added_by TEXT NOT NULL, created_at INTEGER NOT NULL
@@ -253,6 +257,41 @@ export class Group extends DurableObject<GroupEnv> {
     if (method === 'POST' && path === '/push/test') {
       const sent = await this.notify({ title: 'Setlist notifications are on', body: 'You’ll get a ping when a new week goes up.', tag: 'test' }, { only: me.id });
       return { ok: true, sent };
+    }
+    if (method === 'POST' && path === '/feedback') {
+      const text = String(body.text ?? '').trim().slice(0, 4000);
+      if (!text) throw new ApiError(400, 'Type something first');
+      const context = String(body.context ?? '').slice(0, 500);
+      this.sql.exec('INSERT INTO feedback (id, member_id, text, context, created_at) VALUES (?, ?, ?, ?, ?)', rid(12), me.id, text, context, now());
+      const owner = this.sql.exec<{ id: string }>("SELECT id FROM members WHERE role = 'owner' LIMIT 1").toArray()[0];
+      if (owner && owner.id !== me.id) {
+        await this.notify(
+          { title: `Feedback from ${me.name}`, body: text.length > 140 ? `${text.slice(0, 137)}…` : text, tag: 'feedback', url: '/setlist/#feedback' },
+          { only: owner.id },
+        ).catch(() => 0);
+      }
+      return { ok: true };
+    }
+    if (path.startsWith('/feedback/')) {
+      if (me.role !== 'owner') throw new ApiError(403, 'Only the group owner can read feedback');
+      if (method === 'GET' && path === '/feedback/list') {
+        const rows = this.sql
+          .exec<{ id: string; member_id: string; text: string; context: string | null; created_at: number; read_at: number | null; name: string | null }>(
+            'SELECT f.*, m.name AS name FROM feedback f LEFT JOIN members m ON m.id = f.member_id ORDER BY f.created_at DESC LIMIT 200',
+          )
+          .toArray();
+        return {
+          items: rows.map((r) => ({ id: r.id, from: r.name ?? 'Someone who left', text: r.text, context: r.context, at: r.created_at, read: !!r.read_at })),
+        };
+      }
+      if (method === 'POST' && path === '/feedback/read') {
+        this.sql.exec('UPDATE feedback SET read_at = ? WHERE read_at IS NULL', now());
+        return { ok: true };
+      }
+      if (method === 'POST' && path === '/feedback/delete') {
+        this.sql.exec('DELETE FROM feedback WHERE id = ?', String(body.id ?? ''));
+        return { ok: true };
+      }
     }
     if (method === 'GET' && path === '/weekly/pending') return this.pendingRun(me);
     if (method === 'POST' && path === '/weekly/claim') return this.claimRun(me, String(body.id));
@@ -532,6 +571,9 @@ export class Group extends DurableObject<GroupEnv> {
       members,
       invite: this.getMeta('invite'),
       joinCode: prettyCode(normCode(this.joinCode())),
+      ...(me.role === 'owner'
+        ? { unreadFeedback: this.sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM feedback WHERE read_at IS NULL').one().n }
+        : {}),
     };
   }
 

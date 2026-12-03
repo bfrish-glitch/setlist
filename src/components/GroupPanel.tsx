@@ -2,6 +2,7 @@ import { CodeEntry } from './Welcome';
 import { disablePush, enablePush, usePushState } from '../group/push';
 import { useEffect, useState } from 'react';
 import { group, useGroup } from '../group/group';
+import { FeedbackInbox, FeedbackSheet } from './Feedback';
 
 function ago(ms?: number) {
   if (!ms) return '';
@@ -16,6 +17,24 @@ function ago(ms?: number) {
 export function GroupPanel({ onStart, toast }: { onStart: () => void; onJoinCode: (code: string) => void; toast: (m: string) => void }) {
   const s = useGroup();
   const [initialized, setInitialized] = useState<boolean | null>(null);
+  // A feedback ping opens the app at #feedback: go straight to the inbox.
+  const [feedback, setFeedback] = useState<'send' | 'inbox' | null>(() => {
+    if (location.hash !== '#feedback') return null;
+    history.replaceState(null, '', location.pathname + location.search);
+    return 'inbox';
+  });
+
+  useEffect(() => {
+    const onHash = () => {
+      if (location.hash !== '#feedback') return;
+      history.replaceState(null, '', location.pathname + location.search);
+      setFeedback('inbox');
+      void group.refresh().catch(() => {});
+    };
+    window.addEventListener('hashchange', onHash);
+    onHash();
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
 
   useEffect(() => {
     if (s) void group.refresh().catch(() => {});
@@ -124,6 +143,28 @@ export function GroupPanel({ onStart, toast }: { onStart: () => void; onJoinCode
       </div>
 
       <NotifyRow toast={toast} />
+
+      <div className="code-row feedback-row">
+        <span className="track-text">
+          <span className="title">{owner ? 'Feedback inbox' : 'Send feedback'}</span>
+          <span className="sub wrap">
+            {owner ? 'What the group sends you. You get a ping for each one.' : 'Bugs, ideas, jams we missed. Goes straight to the developer.'}
+          </span>
+        </span>
+        <button className="small" onClick={() => setFeedback(owner ? 'inbox' : 'send')}>
+          {owner ? 'Open' : 'Write'}
+          {owner && !!s.unreadFeedback && <span className="tab-badge">{s.unreadFeedback}</span>}
+        </button>
+      </div>
+      {feedback === 'send' && (
+        <FeedbackSheet
+          onClose={(m) => {
+            setFeedback(null);
+            if (m) toast(m);
+          }}
+        />
+      )}
+      {feedback === 'inbox' && owner && <FeedbackInbox onClose={() => setFeedback(null)} />}
 
       <div className="btns">
         {owner && (

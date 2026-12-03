@@ -445,3 +445,15 @@ button svg { flex: none; vertical-align: -2px; }
 .swipe-act.tone-c { background: #3CC6B5; }
 .swipe-front { position: relative; touch-action: pan-y; will-change: transform; }
 .swipe-front.settle { transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+
+/* Feedback */
+.feedback-body { padding: 12px 16px 16px; display: flex; flex-direction: column; gap: 10px; }
+.feedback-text { width: 100%; box-sizing: border-box; min-height: 120px; resize: vertical; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.05); color: var(--text); font: inherit; font-size: 16px; }
+.feedback-text:focus { outline: none; border-color: var(--accent); }
+.feedback-row button { display: inline-flex; align-items: center; gap: 6px; }
+.feedback-item { padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.feedback-item.unread { box-shadow: inset 3px 0 0 #E94F8A; }
+.feedback-meta { display: flex; align-items: center; gap: 4px; font-size: 13px; color: var(--muted, #b9a9c4); }
+.feedback-meta .icon { margin-left: auto; }
+.feedback-msg { margin-top: 4px; white-space: pre-wrap; }
+.feedback-ctx { margin-top: 4px; font-size: 12px; }

@@ -34,7 +34,7 @@ const tabs: { id: Tab; label: string; icon: string }[] = [
 ];
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>('week');
+  const [tab, setTab] = useState<Tab>(() => (location.hash === '#feedback' ? 'services' : 'week'));
   const [adding, setAddingState] = useState<{ tracks: Track[]; name?: string } | null>(null);
   const setAdding = (tracks: Track[], name?: string) => setAddingState({ tracks, name });
   const [toast, setToast] = useState<string | null>(null);
@@ -68,6 +68,20 @@ export default function App() {
     // Load the YouTube player in the background so the first video starts fast.
     const t = setTimeout(() => youtube.warmUp(), 3000);
     return () => clearTimeout(t);
+  }, []);
+
+  // Tapped a notification while the app was already open.
+  useEffect(() => {
+    const sw = navigator.serviceWorker;
+    if (!sw) return;
+    const onMsg = (e: MessageEvent) => {
+      if (e.data?.type === 'open' && String(e.data.url).endsWith('#feedback')) {
+        setTab('services');
+        location.hash = 'feedback';
+      }
+    };
+    sw.addEventListener('message', onMsg);
+    return () => sw.removeEventListener('message', onMsg);
   }, []);
 
   // Opened a "use on another device" link: sign this device in as that person.

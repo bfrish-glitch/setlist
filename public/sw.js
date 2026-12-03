@@ -26,7 +26,10 @@ self.addEventListener('notificationclick', (e) => {
   e.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((wins) => {
       const open = wins.find((w) => w.url.startsWith(self.registration.scope));
-      if (open) return open.focus();
+      if (open) {
+        open.postMessage({ type: 'open', url });
+        return open.focus();
+      }
       return self.clients.openWindow(url);
     }),
   );
