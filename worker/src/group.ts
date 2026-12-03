@@ -137,6 +137,10 @@ export class Group extends DurableObject<GroupEnv> {
     if (!cols.includes('candidates')) this.sql.exec('ALTER TABLE runs ADD COLUMN candidates TEXT');
     if (!cols.includes('considered')) this.sql.exec('ALTER TABLE runs ADD COLUMN considered TEXT');
     if (!cols.includes('label')) this.sql.exec('ALTER TABLE runs ADD COLUMN label TEXT');
+    // Side B playlists were once saved as 'normal'; relabel them from their runs.
+    this.sql.exec(
+      "UPDATE playlists SET kind = 'discovery' WHERE kind = 'normal' AND id IN (SELECT playlist_id FROM runs WHERE kind = 'discovery' AND playlist_id IS NOT NULL)",
+    );
     const mcols = this.sql.exec<{ name: string }>('PRAGMA table_info(members)').toArray().map((c) => c.name);
     if (!mcols.includes('signin_code')) this.sql.exec('ALTER TABLE members ADD COLUMN signin_code TEXT');
   }
@@ -643,7 +647,7 @@ export class Group extends DurableObject<GroupEnv> {
       id,
       cleanName(body.name ?? 'Untitled', 80),
       me.id,
-      body.kind === 'weekly' ? 'weekly' : 'normal',
+      body.kind === 'weekly' || body.kind === 'discovery' ? body.kind : 'normal',
       typeof body.week === 'string' ? body.week.slice(0, 10) : null,
       typeof body.note === 'string' ? body.note.slice(0, 500) : null,
       Number(body.createdAt) || now(),

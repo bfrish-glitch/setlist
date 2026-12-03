@@ -13,6 +13,8 @@ import { SetupCard } from './SetupCard';
 import { SwapSheet } from './SwapSheet';
 import { favorites } from '../social/favorites';
 
+type Tab = 'a' | 'rewind' | 'b' | 'favs';
+
 /** Ticket-stub colors, cycled down the list: cream, peach, lavender, mint. */
 const STUBS = [
   { bg: '#F6EBD9', ink: '#C6402F', dash: '#D8C3A5' },
@@ -63,6 +65,7 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
   const [favMode, setFavMode] = useState<'all' | 'mine'>('all');
   const [favOpen, setFavOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [tabPick, setTabPick] = useState<Tab | null>(null);
   const week: Playlist | undefined = weeks.find((w) => w.id === pickedId) ?? weeks[0];
   const nowKey = queue[index]?.key;
 
@@ -108,6 +111,27 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
   const sideA = week.tracks.filter((t) => !isHistory(t));
   const history = week.tracks.filter(isHistory);
 
+  // Tabs: one list at a time, each badged with what you haven't played yet.
+  const heard = (t: Track) => !!g && (t.social?.listened ?? []).includes(g.me.id);
+  const unheard = (tracks: Track[]) => groupRuns(tracks).filter((tk) => !tk.tracks.some(heard)).length;
+  const newA = unheard(sideA);
+  const newB = sideB ? unheard(sideB.tracks) : 0;
+  const newRewind = history.length > 0 && !history.some(heard);
+  const newFavs = favs.filter((f) => !heard(f.track)).length;
+  const tabs: { id: Tab; label: string; badge?: string }[] = [
+    { id: 'a', label: 'Side A', badge: newA ? String(newA) : undefined },
+    ...(history.length ? [{ id: 'rewind' as const, label: 'Rewind', badge: newRewind ? 'New' : undefined }] : []),
+    ...(sideB ? [{ id: 'b' as const, label: 'Side B', badge: newB ? String(newB) : undefined }] : []),
+    ...(g ? [{ id: 'favs' as const, label: 'Favorites', badge: newFavs ? String(newFavs) : undefined }] : []),
+  ];
+  // Open on whatever dropped most recently that you haven't heard (Side B lands Thursdays, after Monday's Side A).
+  const drops = [
+    { id: 'a' as Tab, at: week.createdAt, fresh: newA > 0 },
+    ...(sideB ? [{ id: 'b' as Tab, at: sideB.createdAt, fresh: newB > 0 }] : []),
+  ].sort((x, y) => y.at - x.at);
+  const defaultTab = (drops.find((d) => d.fresh) ?? drops[0]).id;
+  const tab: Tab = tabPick && tabs.some((t) => t.id === tabPick) ? tabPick : defaultTab;
+
   return (
     <>
       <WeekHeader
@@ -115,6 +139,17 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
         sub={`${week.name} · ${week.tracks.length} song${week.tracks.length === 1 ? "" : "s"}${total ? ` · ${fmt(total)}` : ''}`}
       />
       <SetupCard onGoServices={onGoServices} />
+      <div className="week-tabs" role="tablist">
+        {tabs.map((t) => (
+          <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? 'on' : ''} onClick={() => setTabPick(t.id)}>
+            {t.label}
+            {t.badge ? <span className="tab-badge">{t.badge}</span> : null}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'a' && (
+        <>
       <button className="play-side" disabled={!sideA.length} onClick={() => player.playQueue(sideA, 0)}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <path d="M7 4.5v15l13-7.5z" />
@@ -148,7 +183,10 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
       )}
       {missing && <MissedSheet week={week} onClose={() => setMissing(false)} />}
 
-      {history.length > 0 && (
+        </>
+      )}
+
+      {tab === 'rewind' && history.length > 0 && (
         <div className="history-sec">
           <div className="side-b-head">
             <div className="side-b-label history-label">Rewind</div>
@@ -173,7 +211,7 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
         </div>
       )}
 
-      {sideB && (
+      {tab === 'b' && sideB && (
         <>
           <div className="side-b-head">
             <div className="side-b-label">Side B</div>
@@ -193,7 +231,7 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
         </>
       )}
 
-      {g && (favs.length > 0 || favMode === 'mine') && (
+      {tab === 'favs' && g && (
         <div className="favs">
           <div className="side-b-head">
             <div className="side-b-label">All-time</div>
@@ -242,7 +280,15 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
             {weeks
               .filter((w) => w.id !== week.id)
               .map((w) => (
-                <button key={w.id} className="row nav" onClick={() => setPickedId(w.id)}>
+                <button
+                  key={w.id}
+                  className="row nav"
+                  onClick={() => {
+                    setPickedId(w.id);
+                    setTabPick(null);
+                    window.scrollTo({ top: 0 });
+                  }}
+                >
                   <span className="track-text">
                     <span className="title">{w.id === weeks[0].id ? `This week · ${w.name}` : w.name}</span>
                     <span className="sub">

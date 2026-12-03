@@ -425,3 +425,12 @@ button svg { flex: none; vertical-align: -2px; }
 .all-signin { display: block; padding: 4px 16px 8px; }
 .all-found { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 2px; }
 .segmented button { padding-left: 8px; padding-right: 8px; }
+
+/* This Week tabs */
+.week-tabs { position: sticky; top: 0; z-index: 5; display: flex; gap: 5px; padding: 10px 12px; margin: 0 0 6px; background: var(--bg); overflow-x: auto; scrollbar-width: none; }
+.week-tabs::-webkit-scrollbar { display: none; }
+.week-tabs button { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 7px 10px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--text); font: inherit; font-weight: 600; font-size: 13.5px; }
+.week-tabs button.on { background: var(--accent); border-color: var(--accent); color: #24112E; }
+.tab-badge { min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px; display: inline-grid; place-items: center; font-size: 11px; font-weight: 800; background: #E94F8A; color: #fff; }
+.week-tabs button.on .tab-badge { background: #24112E; color: var(--accent); }
+.week-tabs + .history-sec .side-b-head, .week-tabs ~ .favs { margin-top: 0; }
