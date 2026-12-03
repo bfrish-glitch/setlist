@@ -401,3 +401,9 @@ button svg { flex: none; vertical-align: -2px; }
 .year-chips .chip.on { background: var(--accent); border-color: var(--accent); color: #24112E; font-weight: 700; }
 .lp-signin { display: flex; gap: 10px; align-items: center; justify-content: space-between; text-align: left; }
 .lp-signin button { white-space: nowrap; flex: none; }
+
+/* Spotify artist / album rows */
+.art-row { display: flex; align-items: center; gap: 12px; }
+.thumb { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; flex: none; background: rgba(255,255,255,0.06); display: inline-block; }
+.thumb.round { border-radius: 50%; }
+.album-sub { padding: 0 16px 6px; }

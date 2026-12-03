@@ -155,6 +155,25 @@ export interface SpotifyPlaylist {
   tracks?: { total: number };
 }
 
+export interface SpotifyArtist {
+  id: string;
+  name: string;
+  images?: { url: string; width: number }[];
+  genres?: string[];
+}
+
+export interface SpotifyAlbum {
+  id: string;
+  name: string;
+  album_type: string;
+  release_date: string;
+  total_tracks: number;
+  images: { url: string; width: number }[];
+  artists: { name: string }[];
+}
+
+type AlbumTrack = Omit<SpotifyTrack, 'album'>;
+
 interface Device {
   id: string;
   name: string;
@@ -189,6 +208,40 @@ export const spotifyApi = {
       url = page.next ? page.next.replace('https://api.spotify.com/v1', '') : null;
     }
     return out;
+  },
+  /** Artists, albums and songs in one call (dev-mode apps get 10 of each). */
+  search: async (q: string) => {
+    const r = await api<{ tracks?: { items: SpotifyTrack[] }; artists?: { items: SpotifyArtist[] }; albums?: { items: SpotifyAlbum[] } }>(
+      `/search?type=artist,album,track&limit=10&q=${encodeURIComponent(q)}`,
+    );
+    return { tracks: r.tracks?.items ?? [], artists: (r.artists?.items ?? []).filter(Boolean), albums: (r.albums?.items ?? []).filter(Boolean) };
+  },
+  artist: (id: string) => api<SpotifyArtist>(`/artists/${id}`),
+  /** Every album, single and compilation, newest first. Pages of 10 to stay inside dev-mode caps. */
+  artistAlbums: async (id: string) => {
+    const out: SpotifyAlbum[] = [];
+    let url: string | null = `/artists/${id}/albums?include_groups=album,single,compilation&limit=10`;
+    for (let i = 0; url && i < 15; i++) {
+      const page: { items: SpotifyAlbum[]; next: string | null } = await api(url);
+      out.push(...page.items.filter(Boolean));
+      url = page.next ? page.next.replace('https://api.spotify.com/v1', '') : null;
+    }
+    const seen = new Set<string>();
+    return out
+      .filter((a) => !seen.has(`${a.name.toLowerCase()}|${a.album_type}`) && seen.add(`${a.name.toLowerCase()}|${a.album_type}`))
+      .sort((a, b) => b.release_date.localeCompare(a.release_date));
+  },
+  /** An album's songs, carrying the album's name and art. */
+  albumTracks: async (id: string) => {
+    const album = await api<SpotifyAlbum & { tracks: { items: AlbumTrack[]; next: string | null } }>(`/albums/${id}`);
+    const items = [...album.tracks.items];
+    let url = album.tracks.next?.replace('https://api.spotify.com/v1', '') ?? null;
+    for (let i = 0; url && i < 10; i++) {
+      const page: { items: AlbumTrack[]; next: string | null } = await api(url);
+      items.push(...page.items);
+      url = page.next ? page.next.replace('https://api.spotify.com/v1', '') : null;
+    }
+    return items.filter((t) => t?.uri).map((t) => ({ ...t, album: { name: album.name, images: album.images } }) as SpotifyTrack);
   },
   likedTracks: async () =>
     (await api<{ items: { track: SpotifyTrack }[] }>('/me/tracks?limit=50')).items.map((r) => r.track),

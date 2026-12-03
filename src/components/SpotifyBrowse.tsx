@@ -1,18 +1,25 @@
 import { PlayIcon } from './Icons';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Track } from '../types';
-import { spotify, spotifyApi, spotifyToTrack, type SpotifyPlaylist } from '../sources/spotify';
+import { spotify, spotifyApi, spotifyToTrack, type SpotifyAlbum, type SpotifyArtist, type SpotifyPlaylist } from '../sources/spotify';
 import { useSourcesVersion } from '../sources/changes';
 import { player, usePlayer } from '../player/engine';
 import { ErrorBox, Header, Loading, TrackRow } from './common';
 import { useAsync } from './useAsync';
 
-type View = { kind: 'home' } | { kind: 'liked' } | { kind: 'playlist'; playlist: SpotifyPlaylist };
+type View =
+  | { kind: 'home' }
+  | { kind: 'liked' }
+  | { kind: 'playlist'; playlist: SpotifyPlaylist }
+  | { kind: 'artist'; artist: SpotifyArtist }
+  | { kind: 'album'; album: SpotifyAlbum; from?: View };
 
 export function SpotifyBrowse({ onAdd, switcher }: { onAdd: (t: Track[]) => void; switcher: ReactNode }) {
   useSourcesVersion();
-  const [view, setView] = useState<View>({ kind: 'home' });
-  const home = () => setView({ kind: 'home' });
+  const [stack, setStack] = useState<View[]>([{ kind: 'home' }]);
+  const view = stack[stack.length - 1];
+  const setView = (v: View) => setStack((s) => [...s, v]);
+  const home = () => setStack((s) => (s.length > 1 ? s.slice(0, -1) : s));
 
   const status = spotify.status();
   if (status !== 'ready')
@@ -42,6 +49,17 @@ export function SpotifyBrowse({ onAdd, switcher }: { onAdd: (t: Track[]) => void
         <TrackList load={spotifyApi.likedTracks} deps={['liked']} onAdd={onAdd} />
       </>
     );
+  if (view.kind === 'artist') return <ArtistPage artist={view.artist} onBack={home} onAlbum={(album) => setView({ kind: 'album', album })} />;
+  if (view.kind === 'album')
+    return (
+      <>
+        <Header title={view.album.name} onBack={home} />
+        <div className="sub album-sub">
+          {view.album.artists.map((a) => a.name).join(', ')} · {view.album.release_date.slice(0, 4)} · {view.album.total_tracks} songs
+        </div>
+        <TrackList load={() => spotifyApi.albumTracks(view.album.id)} deps={[view.album.id]} onAdd={onAdd} />
+      </>
+    );
   if (view.kind === 'playlist')
     return (
       <>
@@ -60,7 +78,7 @@ export function SpotifyBrowse({ onAdd, switcher }: { onAdd: (t: Track[]) => void
 
 function Home({ onAdd, open }: { onAdd: (t: Track[]) => void; open: (v: View) => void }) {
   const [q, setQ] = useState('');
-  const [results, setResults] = useState<Track[] | null>(null);
+  const [results, setResults] = useState<{ tracks: Track[]; artists: SpotifyArtist[]; albums: SpotifyAlbum[] } | null>(null);
   const [searchErr, setSearchErr] = useState<unknown>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const lists = useAsync(spotifyApi.myPlaylists, []);
@@ -73,10 +91,10 @@ function Home({ onAdd, open }: { onAdd: (t: Track[]) => void; open: (v: View) =>
       return;
     }
     timer.current = setTimeout(() => {
-      spotifyApi.searchTracks(needle).then(
+      spotifyApi.search(needle).then(
         (r) => {
           setSearchErr(null);
-          setResults(r.map(spotifyToTrack));
+          setResults({ tracks: r.tracks.map(spotifyToTrack), artists: r.artists, albums: r.albums });
         },
         setSearchErr,
       );
@@ -87,14 +105,39 @@ function Home({ onAdd, open }: { onAdd: (t: Track[]) => void; open: (v: View) =>
     <>
       <input
         className="search"
-        placeholder="Search Spotify songs"
+        placeholder="Search artists, albums, songs"
         value={q}
         onChange={(e) => setQ(e.target.value)}
         enterKeyHint="search"
       />
       {searchErr != null && <ErrorBox error={searchErr} />}
       {results ? (
-        <Tracks tracks={results} onAdd={onAdd} />
+        <>
+          {results.artists.length > 0 && (
+            <>
+              <div className="set-name">Artists</div>
+              <div className="list">
+                {results.artists.slice(0, 5).map((a) => (
+                  <button key={a.id} className="row nav art-row" onClick={() => open({ kind: 'artist', artist: a })}>
+                    <Thumb url={smallest(a.images)} round />
+                    <span className="track-text">
+                      <span className="title">{a.name}</span>
+                      {a.genres?.length ? <span className="sub">{a.genres.slice(0, 3).join(', ')}</span> : null}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          {results.albums.length > 0 && (
+            <>
+              <div className="set-name">Albums</div>
+              <AlbumList albums={results.albums.slice(0, 6)} onAlbum={(album) => open({ kind: 'album', album })} showArtist />
+            </>
+          )}
+          <div className="set-name">Songs</div>
+          <Tracks tracks={results.tracks} onAdd={onAdd} />
+        </>
       ) : (
         <div className="list">
           <button className="row nav" onClick={() => open({ kind: 'liked' })}>
@@ -164,5 +207,57 @@ function Tracks({ tracks, onAdd }: { tracks: Track[]; onAdd: (t: Track[]) => voi
         />
       ))}
     </div>
+  );
+}
+
+const smallest = (imgs?: { url: string; width: number }[]) =>
+  imgs?.length ? ([...imgs].sort((a, b) => a.width - b.width).find((i) => i.width >= 64) ?? imgs[0]).url : undefined;
+
+function Thumb({ url, round }: { url?: string; round?: boolean }) {
+  return url ? <img className={`thumb ${round ? 'round' : ''}`} src={url} alt="" loading="lazy" /> : <span className={`thumb ${round ? 'round' : ''}`} />;
+}
+
+const KIND: Record<string, string> = { album: 'Albums', single: 'Singles & EPs', compilation: 'Compilations' };
+
+function AlbumList({ albums, onAlbum, showArtist }: { albums: SpotifyAlbum[]; onAlbum: (a: SpotifyAlbum) => void; showArtist?: boolean }) {
+  return (
+    <div className="list">
+      {albums.map((a) => (
+        <button key={a.id} className="row nav art-row" onClick={() => onAlbum(a)}>
+          <Thumb url={smallest(a.images)} />
+          <span className="track-text">
+            <span className="title">{a.name}</span>
+            <span className="sub">
+              {showArtist ? `${a.artists.map((x) => x.name).join(', ')} · ` : ''}
+              {a.release_date.slice(0, 4)} · {a.total_tracks} song{a.total_tracks === 1 ? '' : 's'}
+            </span>
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** An artist's albums, singles and compilations (Spotify no longer offers top tracks to small apps). */
+function ArtistPage({ artist, onBack, onAlbum }: { artist: SpotifyArtist; onBack: () => void; onAlbum: (a: SpotifyAlbum) => void }) {
+  const { data, error, loading } = useAsync(() => spotifyApi.artistAlbums(artist.id), [artist.id]);
+  const [q, setQ] = useState('');
+  const groups = (['album', 'single', 'compilation'] as const)
+    .map((k) => [k, (data ?? []).filter((a) => a.album_type === k && a.name.toLowerCase().includes(q.trim().toLowerCase()))] as const)
+    .filter(([, list]) => list.length);
+  return (
+    <>
+      <Header title={artist.name} onBack={onBack} />
+      {(data?.length ?? 0) > 8 && <input className="search" placeholder="Filter albums (try “live”)" value={q} onChange={(e) => setQ(e.target.value)} />}
+      {loading && <Loading what="albums" />}
+      {error != null && <ErrorBox error={error} />}
+      {data && !data.length && <div className="empty">No albums found.</div>}
+      {groups.map(([k, list]) => (
+        <div key={k}>
+          <div className="set-name">{KIND[k]}</div>
+          <AlbumList albums={list} onAlbum={onAlbum} />
+        </div>
+      ))}
+    </>
   );
 }
