@@ -157,6 +157,20 @@ interface Release {
   image?: { url?: string };
 }
 
+/** One year of releases. The catalog caps pages at 100, so walk the offsets. */
+async function releasesForYear(year: string): Promise<(Release & Record<string, any>)[]> {
+  const out: (Release & Record<string, any>)[] = [];
+  for (let offset = 0; offset < 600; offset += 100) {
+    const page = await catalog<{ items?: (Release & Record<string, any>)[]; total?: number }>(
+      `/releases?years=${year}&limit=100&offset=${offset}`,
+    );
+    const items = page.items ?? [];
+    out.push(...items);
+    if (items.length < 100 || (page.total != null && out.length >= page.total)) break;
+  }
+  return out;
+}
+
 const norm = (s: string) => s.toLowerCase().replace(/&/g, 'and').replace(/\bthe\b/g, '').replace(/[^a-z0-9]/g, '');
 
 export interface LpSong {
@@ -221,8 +235,7 @@ const venueOf = (x: Release & Record<string, any>) => {
 /** Every show LivePhish has from one year, newest first. */
 export async function lpYear(year: string): Promise<{ shows: LpListing[] }> {
   if (!/^\d{4}$/.test(year)) throw new LpError(400, 'Year as YYYY');
-  const list = await catalog<{ items?: (Release & Record<string, any>)[] }>(`/releases?years=${year}&limit=500`);
-  const shows = (list.items ?? [])
+  const shows = (await releasesForYear(year))
     .filter((x) => x.type === 'show' && x.performanceDate)
     .map((x) => ({ id: String(x.id), artist: x.artist?.name ?? 'Phish', date: x.performanceDate.slice(0, 10), venue: venueOf(x) }))
     .sort((a, b) => b.date.localeCompare(a.date));
@@ -233,8 +246,7 @@ export async function lpYear(year: string): Promise<{ shows: LpListing[] }> {
 export async function lpFind(date: string, artist = ''): Promise<{ show: LpShow }> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new LpError(400, 'Date as YYYY-MM-DD');
   const year = date.slice(0, 4);
-  const list = await catalog<{ items?: Release[] }>(`/releases?years=${year}&limit=500`);
-  const same = (list.items ?? []).filter((x) => x.type === 'show' && x.performanceDate?.slice(0, 10) === date);
+  const same = (await releasesForYear(year)).filter((x) => x.type === 'show' && x.performanceDate?.slice(0, 10) === date);
   const want = norm(artist);
   const hit = want ? same.find((x) => norm(x.artist?.name ?? '').startsWith(want) || want.startsWith(norm(x.artist?.name ?? 'x'))) : same[0];
   if (!hit) throw new LpError(404, 'LivePhish doesn’t have that show', 'not_found');
