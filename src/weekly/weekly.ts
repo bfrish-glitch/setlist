@@ -181,7 +181,7 @@ export function songsFor(p: Pick, w?: WeeklyPick): Track[] {
   // This Week in History gets its label up front, in the playlist and on the stub.
   const note =
     w?.kind === 'history'
-      ? `This Week in History · ${w.date?.slice(0, 4) ?? ''}${base ? `: ${base.replace(/^\[history\]\s*/i, '')}` : ''}`
+      ? `This Week in History · ${w.date?.slice(0, 4) ?? ''}${base ? `: ${base.replace(/^\[history\]\s*/i, '').replace(/^(19|20)\d\d[.:,]?\s*/, '')}` : ''}`
       : base;
   const range = p.single ? null : segmentRange(p.tracks, w?.segment);
   if (range) {

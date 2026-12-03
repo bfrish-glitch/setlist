@@ -49,8 +49,8 @@ export function segmentRange(tracks: { title: string }[], segment: string[] | nu
 /**
  * Which picks make the playlist. Main picks everyone can play come first; a main
  * pick with no free recording (no tape up yet) gives its slot to the next backup
- * that has one. Only if that still leaves the list short do nugs/Spotify-only
- * picks fill in. Returns pick indexes in ranked order.
+ * that has one. If the list is still short, main picks that only play on
+ * nugs/Spotify fill in; backups never do. Returns pick indexes in ranked order.
  */
 export function choosePicks(picks: { backup?: boolean }[], built: Track[][]): number[] {
   const target = picks.filter((p) => !p.backup).length || picks.length;
@@ -64,9 +64,9 @@ export function choosePicks(picks: { backup?: boolean }[], built: Track[][]): nu
   const mains = idx.filter((i) => !picks[i].backup);
   const backups = idx.filter((i) => picks[i].backup);
   add(free, mains);
+  // A backup exists to give everyone something playable, so only free ones fill in.
   add(free, backups);
   add(any, mains);
-  add(any, backups);
   return out.sort((a, b) => a - b);
 }
 
