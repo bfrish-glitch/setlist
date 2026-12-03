@@ -15,14 +15,14 @@ import { hasFullShow, playFullShow } from '../player/fullShow';
 
 type Tab = 'a' | 'rewind' | 'b' | 'favs';
 
-/** Ticket-stub colors, cycled down the list: cream, peach, lavender, mint. */
+/** Ticket-stub colors, cycled down the list: cream, faded rose, mustard, sage. */
 const STUBS = [
-  { bg: '#F6EBD9', ink: '#C6402F', dash: '#D8C3A5' },
-  { bg: '#FFD9CF', ink: '#B0331F', dash: '#E7B1A4' },
-  { bg: '#E7E0FA', ink: '#4B33A8', dash: '#C3B7E8' },
-  { bg: '#CFF1EA', ink: '#0E6A5E', dash: '#9FD3C6' },
+  { bg: '#E8D9BE', ink: '#A8543A', dash: '#CDB995' },
+  { bg: '#E6C7C8', ink: '#8A3A4A', dash: '#CBA3A8' },
+  { bg: '#E8D49A', ink: '#7A5A16', dash: '#CDB46F' },
+  { bg: '#CCD5BC', ink: '#4A5E3A', dash: '#A9B89A' },
 ];
-const STRIPE = ['#FF8A3D', '#E94F8A', '#B9A3FF', '#3CC6B5', '#F6EBD9'];
+const STRIPE = ['#D9824A', '#C77A8A', '#D8B65C', '#A9B89A', '#E8D9BE'];
 
 /** "2026-11-20 · Madison Square Garden" → { date: "11/20", place: "Madison Square Garden" } */
 function splitSubtitle(t: Track) {
