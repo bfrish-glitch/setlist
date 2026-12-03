@@ -255,59 +255,83 @@ function StubList(props: {
 }) {
   const { tracks, nowKey, playing, onComments, onSwap } = props;
   const offset = props.offset ?? 0;
-  const offsetIndex = (i: number) => i + 1;
+  const tickets = groupRuns(tracks);
   return (
-      <div className="stubs">
-        {tracks.map((t, i) => {
-          const c = STUBS[(i + offset) % STUBS.length];
-          const { date, place } = splitSubtitle(t);
-          const ok = playable(t);
-          const on = nowKey === t.key;
-          const d = duration(t);
-          return (
-            <div key={t.key}>
-              <button
-                className={`stub-card ${ok ? '' : 'dim'} ${on ? 'on' : ''}`}
-                style={{ background: c.bg }}
-                onClick={() => ok && player.playQueue(tracks, i)}
-                aria-label={`Play ${t.title} by ${t.artist}`}
-              >
-                <span className="stub-num" style={{ color: c.ink }}>
-                  {on && playing ? '♪' : offsetIndex(i)}
+    <div className="stubs">
+      {tickets.map((g, n) => {
+        const t = g.tracks[0];
+        const start = tracks.indexOf(t);
+        const c = STUBS[(n + offset) % STUBS.length];
+        const { date, place } = splitSubtitle(t);
+        const ok = playable(t);
+        const on = g.tracks.some((x) => x.key === nowKey);
+        const nowTitle = on && g.tracks.length > 1 ? g.tracks.find((x) => x.key === nowKey)?.title : null;
+        const d = g.tracks.reduce((sum, x) => sum + (duration(x) ?? 0), 0);
+        const title = g.tracks.length > 1 ? g.tracks.map((x) => x.title).join(' > ') : t.title;
+        return (
+          <div key={t.key}>
+            <button
+              className={`stub-card ${ok ? '' : 'dim'} ${on ? 'on' : ''}`}
+              style={{ background: c.bg }}
+              onClick={() => ok && player.playQueue(tracks, start)}
+              aria-label={`Play ${title} by ${t.artist}`}
+            >
+              <span className="stub-num" style={{ color: c.ink }}>
+                {on && playing ? '♪' : n + 1}
+              </span>
+              <span className="stub-main" style={{ borderRightColor: c.dash }}>
+                <span className="stub-title">{title}</span>
+                <span className="stub-sub">
+                  {t.artist}
+                  {place ? ` · ${place}` : ''}
+                  {nowTitle ? ` · now: ${nowTitle}` : ''}
                 </span>
-                <span className="stub-main" style={{ borderRightColor: c.dash }}>
-                  <span className="stub-title">{t.title}</span>
-                  <span className="stub-sub">
-                    {t.artist}
-                    {place ? ` · ${place}` : ''}
+                {t.note && (
+                  <span className="stub-note" style={{ color: c.ink }}>
+                    {t.note.length > 120 ? `${t.note.slice(0, 117)}…` : t.note}
                   </span>
-                  {t.note && (
-                    <span className="stub-note" style={{ color: c.ink }}>
-                      {t.note.length > 120 ? `${t.note.slice(0, 117)}…` : t.note}
-                    </span>
-                  )}
-                </span>
-                <span className="stub-side">
-                  <span className="stub-date">{date || 'NEW'}</span>
-                  {d ? <span className="stub-dur">{fmt(d)}</span> : null}
-                </span>
-              </button>
-              <div className="stub-actions">
-                <SocialBar track={t} onComments={() => onComments(t.key)} />
-                {t.shows?.some((r) => r.source !== 'youtube') && (
-                  <button className="link small-link" onClick={() => void playFullShow(t)}>
-                    ≣ full show
-                  </button>
                 )}
-                {onSwap && t.shows?.some((r) => r.source !== 'youtube') && (
-                  <button className="link small-link" onClick={() => onSwap(t.key)}>
-                    ⇄ swap
-                  </button>
-                )}
-              </div>
+              </span>
+              <span className="stub-side">
+                <span className="stub-date">{date || 'NEW'}</span>
+                {d ? <span className="stub-dur">{fmt(d)}</span> : null}
+              </span>
+            </button>
+            <div className="stub-actions">
+              <SocialBar track={t} onComments={() => onComments(t.key)} />
+              {t.shows?.some((r) => r.source !== 'youtube') && (
+                <button className="link small-link" onClick={() => void playFullShow(t)}>
+                  ≣ full show
+                </button>
+              )}
+              {onSwap && g.tracks.length === 1 && t.shows?.some((r) => r.source !== 'youtube') && (
+                <button className="link small-link" onClick={() => onSwap(t.key)}>
+                  ⇄ swap
+                </button>
+              )}
             </div>
-          );
-        })}
-      </div>
+          </div>
+        );
+      })}
+    </div>
   );
+}
+
+/**
+ * One ticket per jam: songs from the same segue run (same `run`, or the older
+ * "Continues the … run." note right after its start) collapse into one.
+ */
+function groupRuns(tracks: Track[]) {
+  const out: { tracks: Track[] }[] = [];
+  for (const t of tracks) {
+    const prev = out[out.length - 1];
+    const last = prev?.tracks[prev.tracks.length - 1];
+    const joins =
+      !!last &&
+      last.artist === t.artist &&
+      ((!!t.run && t.run === last.run) || (!t.run && /^Continues the .+ run\.$/.test(t.note ?? '')));
+    if (joins) prev.tracks.push(t);
+    else out.push({ tracks: [t] });
+  }
+  return out;
 }

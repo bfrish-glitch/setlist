@@ -186,7 +186,10 @@ export function songsFor(p: Pick, w?: WeeklyPick): Track[] {
   const range = p.single ? null : segmentRange(p.tracks, w?.segment);
   if (range) {
     const run = p.tracks.slice(range[0], range[1] + 1).filter((t) => !isNonSong(t.title));
-    return run.map((t, i) => (i === 0 ? { ...t, note: note ?? t.note } : { ...t, note: `Continues the ${w!.segment!.join(' > ')} run.` }));
+    const id = `run-${run[0].key}`;
+    return run.map((t, i) =>
+      i === 0 ? { ...t, run: id, note: note ?? t.note } : { ...t, run: id, note: `Continues the ${w!.segment!.join(' > ')} run.` },
+    );
   }
   const i = p.single ? 0 : (p.focus ?? longestIndex(p));
   const t = p.tracks[i];
