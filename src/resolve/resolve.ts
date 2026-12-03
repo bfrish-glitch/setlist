@@ -582,6 +582,8 @@ export async function loadShowTracks(r: ShowRef): Promise<Track[]> {
       return lpShowData(await livephishApi.show(r.id)).tracks;
     case 'archive':
       return archiveTracks(await fetchArchiveItem(r.id));
+    case 'bandcamp':
+      return bandcampTracks(await fetchBandcamp(r.id));
     case 'youtube': {
       const t = await youtubeTrack(r.id);
       return [t];
