@@ -28,6 +28,8 @@ export const hasFullShow = (t: Track) => fullShowRefs(t).some((r) => r.source !=
  * service that has it, then looks the show up fresh by band + date.
  */
 export async function playFullShow(t: Track): Promise<string | null> {
+  // Must run before the first await: iOS only lets audio start inside the tap.
+  player.prime();
   for (const ref of fullShowRefs(t).filter((r) => r.source !== 'youtube')) {
     try {
       const tracks = await loadShowTracks(ref);

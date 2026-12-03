@@ -1,91 +1,84 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { Playlist, Track } from "../types";
-import { usePlaylists } from "../store/playlists";
-import { useGroup } from "../group/group";
-import { player, usePlayer } from "../player/engine";
-import { playable } from "../sources";
-import { fmt } from "./common";
-import { CommentsSheet, SocialBar } from "./Social";
-import { MissedSheet } from "./Missed";
-import { SetupCard } from "./SetupCard";
-import { SwapSheet } from "./SwapSheet";
-import { favorites } from "../social/favorites";
-import { AddToPlaylist } from "./AddToPlaylist";
-import { hasFullShow, playFullShow } from "../player/fullShow";
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Playlist, Track } from '../types';
+import { usePlaylists } from '../store/playlists';
+import { useGroup } from '../group/group';
+import { player, usePlayer } from '../player/engine';
+import { playable } from '../sources';
+import { fmt } from './common';
+import { CommentsSheet, SocialBar } from './Social';
+import { MissedSheet } from './Missed';
+import { SetupCard } from './SetupCard';
+import { SwapSheet } from './SwapSheet';
+import { favorites } from '../social/favorites';
+import { AddToPlaylist } from './AddToPlaylist';
+import { hasFullShow, playFullShow } from '../player/fullShow';
 
-type Tab = "a" | "rewind" | "b" | "favs";
+type Tab = 'a' | 'rewind' | 'b' | 'favs';
 
 /** Ticket-stub colors, cycled down the list: cream, peach, lavender, mint. */
 const STUBS = [
-  { bg: "#F6EBD9", ink: "#C6402F", dash: "#D8C3A5" },
-  { bg: "#FFD9CF", ink: "#B0331F", dash: "#E7B1A4" },
-  { bg: "#E7E0FA", ink: "#4B33A8", dash: "#C3B7E8" },
-  { bg: "#CFF1EA", ink: "#0E6A5E", dash: "#9FD3C6" },
+  { bg: '#F6EBD9', ink: '#C6402F', dash: '#D8C3A5' },
+  { bg: '#FFD9CF', ink: '#B0331F', dash: '#E7B1A4' },
+  { bg: '#E7E0FA', ink: '#4B33A8', dash: '#C3B7E8' },
+  { bg: '#CFF1EA', ink: '#0E6A5E', dash: '#9FD3C6' },
 ];
-const STRIPE = ["#FF8A3D", "#E94F8A", "#B9A3FF", "#3CC6B5", "#F6EBD9"];
+const STRIPE = ['#FF8A3D', '#E94F8A', '#B9A3FF', '#3CC6B5', '#F6EBD9'];
 
 /** "2026-11-20 · Madison Square Garden" → { date: "11/20", place: "Madison Square Garden" } */
 function splitSubtitle(t: Track) {
-  const parts = (t.subtitle ?? "").split(" · ");
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(parts[0] ?? "");
-  if (!m) return { date: "", place: t.subtitle ?? "" };
-  return { date: `${+m[2]}/${+m[3]}`, place: parts.slice(1).join(" · ") };
+  const parts = (t.subtitle ?? '').split(' · ');
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(parts[0] ?? '');
+  if (!m) return { date: '', place: t.subtitle ?? '' };
+  return { date: `${+m[2]}/${+m[3]}`, place: parts.slice(1).join(' · ') };
 }
 
-const duration = (t: Track) =>
-  t.endSec && t.startSec != null ? t.endSec - t.startSec : t.durationSec;
+const duration = (t: Track) => (t.endSec && t.startSec != null ? t.endSec - t.startSec : t.durationSec);
 
-export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
+export function ThisWeek({ onGoServices, onOpenQueue }: { onGoServices: () => void; onOpenQueue: () => void }) {
   const all = usePlaylists();
   const g = useGroup();
   const { queue, index, playing } = usePlayer();
-  const weeks = useMemo(
-    () =>
-      all
-        .filter((p) => p.kind === "weekly")
-        .sort((a, b) => b.createdAt - a.createdAt),
-    [all],
-  );
+  const weeks = useMemo(() => all.filter((p) => p.kind === 'weekly').sort((a, b) => b.createdAt - a.createdAt), [all]);
   const sideBs = useMemo(
-    () =>
-      all
-        .filter((p) => p.kind === "discovery")
-        .sort((a, b) => b.createdAt - a.createdAt),
+    () => all.filter((p) => p.kind === 'discovery').sort((a, b) => b.createdAt - a.createdAt),
     [all],
   );
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [commentsFor, setCommentsFor] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
   const [swapKey, setSwapKey] = useState<string | null>(null);
-  const [favMode, setFavMode] = useState<"all" | "mine">("all");
+  const [favMode, setFavMode] = useState<'all' | 'mine'>('all');
   const [favOpen, setFavOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [tabPick, setTabPick] = useState<Tab | null>(null);
-  const toast = (m: string) => {
+  const toastTimer = useRef<ReturnType<typeof setTimeout>>();
+  const toast = (m: string, ms = 3000) => {
     setToastMsg(m);
-    setTimeout(() => setToastMsg(null), 3000);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToastMsg(null), ms);
   };
-  const week: Playlist | undefined =
-    weeks.find((w) => w.id === pickedId) ?? weeks[0];
+  const fullShow = (t: Track) => {
+    toast('Loading the full show…', 20000);
+    void playFullShow(t).then((err) => {
+      if (err) return toast(err, 4000);
+      setToastMsg(null);
+      onOpenQueue();
+    });
+  };
+  const week: Playlist | undefined = weeks.find((w) => w.id === pickedId) ?? weeks[0];
   const nowKey = queue[index]?.key;
 
   if (!week) {
     return (
       <>
-        <WeekHeader
-          title="This Week"
-          sub="The week’s best live jams, picked for you"
-        />
+        <WeekHeader title="This Week" sub="The week’s best live jams, picked for you" />
         <SetupCard onGoServices={onGoServices} />
         <div className="empty-week">
           {g ? (
             <>
               <b>The first week is on its way.</b>
-              <span>
-                Setlist researches the week’s standout shows every Monday
-                morning and posts them here.
-              </span>
-              {g.me.role === "owner" && (
+              <span>Setlist researches the week’s standout shows every Monday morning and posts them here.</span>
+              {g.me.role === 'owner' && (
                 <button className="link inline" onClick={onGoServices}>
                   Run it now from Weekly picks →
                 </button>
@@ -110,43 +103,36 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
   const sideB = isLatest ? sideBs[0] : undefined;
   const favs = favorites(all, g?.me.id, favMode);
   const favTracks = favs.slice(0, favOpen ? 50 : 10).map((f) => f.track);
-  const commentTrack = [
-    ...week.tracks,
-    ...(sideB?.tracks ?? []),
-    ...favTracks,
-  ].find((t) => t.key === commentsFor);
+  const commentTrack = [...week.tracks, ...(sideB?.tracks ?? []), ...favTracks].find((t) => t.key === commentsFor);
   const total = week.tracks.reduce((n, t) => n + (duration(t) ?? 0), 0);
   // This Week in History gets its own section; Side A is the week's jams.
-  const isHistory = (t: Track) =>
-    !!t.history || /^This Week in History ·/.test(t.note ?? "");
+  const isHistory = (t: Track) => !!t.history || /^This Week in History ·/.test(t.note ?? '');
   const sideA = week.tracks.filter((t) => !isHistory(t));
   const history = week.tracks.filter(isHistory);
 
   // Tabs: one list at a time, each badged with what you haven't played yet.
-  const heard = (t: Track) =>
-    !!g && (t.social?.listened ?? []).includes(g.me.id);
-  const unheard = (tracks: Track[]) =>
-    groupRuns(tracks).filter((tk) => !tk.tracks.some(heard)).length;
+  const heard = (t: Track) => !!g && (t.social?.listened ?? []).includes(g.me.id);
+  const unheard = (tracks: Track[]) => groupRuns(tracks).filter((tk) => !tk.tracks.some(heard)).length;
   const newA = unheard(sideA);
   const newB = sideB ? unheard(sideB.tracks) : 0;
   const newRewind = history.length > 0 && !history.some(heard);
   const newFavs = favs.filter((f) => !heard(f.track)).length;
   const tabs: { id: Tab; label: string; badge?: string }[] = [
-    { id: "a", label: "Side A", badge: newA ? String(newA) : undefined },
+    { id: 'a', label: 'Side A', badge: newA ? String(newA) : undefined },
     ...(history.length
       ? [
           {
-            id: "rewind" as const,
-            label: "Rewind",
-            badge: newRewind ? "New" : undefined,
+            id: 'rewind' as const,
+            label: 'Rewind',
+            badge: newRewind ? 'New' : undefined,
           },
         ]
       : []),
     ...(sideB
       ? [
           {
-            id: "b" as const,
-            label: "Side B",
+            id: 'b' as const,
+            label: 'Side B',
             badge: newB ? String(newB) : undefined,
           },
         ]
@@ -154,8 +140,8 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
     ...(g
       ? [
           {
-            id: "favs" as const,
-            label: "Favorites",
+            id: 'favs' as const,
+            label: 'Favorites',
             badge: newFavs ? String(newFavs) : undefined,
           },
         ]
@@ -163,20 +149,17 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
   ];
   // Open on whatever dropped most recently that you haven't heard (Side B lands Thursdays, after Monday's Side A).
   const drops = [
-    { id: "a" as Tab, at: week.createdAt, fresh: newA > 0 },
-    ...(sideB
-      ? [{ id: "b" as Tab, at: sideB.createdAt, fresh: newB > 0 }]
-      : []),
+    { id: 'a' as Tab, at: week.createdAt, fresh: newA > 0 },
+    ...(sideB ? [{ id: 'b' as Tab, at: sideB.createdAt, fresh: newB > 0 }] : []),
   ].sort((x, y) => y.at - x.at);
   const defaultTab = (drops.find((d) => d.fresh) ?? drops[0]).id;
-  const tab: Tab =
-    tabPick && tabs.some((t) => t.id === tabPick) ? tabPick : defaultTab;
+  const tab: Tab = tabPick && tabs.some((t) => t.id === tabPick) ? tabPick : defaultTab;
 
   return (
     <>
       <WeekHeader
-        title={isLatest ? "This Week" : week.name.replace(/^Week of /, "")}
-        sub={`${week.name} · ${week.tracks.length} song${week.tracks.length === 1 ? "" : "s"}${total ? ` · ${fmt(total)}` : ""}`}
+        title={isLatest ? 'This Week' : week.name.replace(/^Week of /, '')}
+        sub={`${week.name} · ${week.tracks.length} song${week.tracks.length === 1 ? '' : 's'}${total ? ` · ${fmt(total)}` : ''}`}
       />
       <SetupCard onGoServices={onGoServices} />
       <div className="week-tabs" role="tablist">
@@ -185,7 +168,7 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
             key={t.id}
             role="tab"
             aria-selected={tab === t.id}
-            className={tab === t.id ? "on" : ""}
+            className={tab === t.id ? 'on' : ''}
             onClick={() => setTabPick(t.id)}
           >
             {t.label}
@@ -194,20 +177,10 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
         ))}
       </div>
 
-      {tab === "a" && (
+      {tab === 'a' && (
         <>
-          <button
-            className="play-side"
-            disabled={!sideA.length}
-            onClick={() => player.playQueue(sideA, 0)}
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-              aria-hidden="true"
-            >
+          <button className="play-side" disabled={!sideA.length} onClick={() => player.playQueue(sideA, 0)}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M7 4.5v15l13-7.5z" />
             </svg>
             Play side A
@@ -215,11 +188,12 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
 
           <StubList
             onToast={toast}
+            onFullShow={fullShow}
             tracks={sideA}
             nowKey={nowKey}
             playing={playing}
             onComments={setCommentsFor}
-            onSwap={g?.me.role === "owner" ? setSwapKey : undefined}
+            onSwap={g?.me.role === 'owner' ? setSwapKey : undefined}
           />
           {swapKey && week.tracks.find((t) => t.key === swapKey) && (
             <SwapSheet
@@ -229,21 +203,16 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
               toast={toast}
             />
           )}
-          {g?.me.role === "owner" && (
-            <button
-              className="link missed-btn"
-              onClick={() => setMissing(true)}
-            >
+          {g?.me.role === 'owner' && (
+            <button className="link missed-btn" onClick={() => setMissing(true)}>
               ＋ It missed one
             </button>
           )}
-          {missing && (
-            <MissedSheet week={week} onClose={() => setMissing(false)} />
-          )}
+          {missing && <MissedSheet week={week} onClose={() => setMissing(false)} />}
         </>
       )}
 
-      {tab === "rewind" && history.length > 0 && (
+      {tab === 'rewind' && history.length > 0 && (
         <div className="history-sec">
           <div className="side-b-head">
             <div className="side-b-label history-label">Rewind</div>
@@ -252,26 +221,18 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
               {history[0].artist} · {historyWhen(history[0].subtitle)}
             </div>
           </div>
-          <button
-            className="play-side history-play"
-            onClick={() => player.playQueue(history, 0)}
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-              aria-hidden="true"
-            >
+          <button className="play-side history-play" onClick={() => player.playQueue(history, 0)}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M7 4.5v15l13-7.5z" />
             </svg>
-            Play the {(history[0].subtitle ?? "").slice(0, 4) || "classic"} jam
+            Play the {(history[0].subtitle ?? '').slice(0, 4) || 'classic'} jam
           </button>
           <StubList
             onToast={toast}
+            onFullShow={fullShow}
             tracks={history.map((t) => ({
               ...t,
-              note: t.note?.replace(/^This Week in History · \d{4}: /, ""),
+              note: t.note?.replace(/^This Week in History · \d{4}: /, ''),
             }))}
             nowKey={nowKey}
             playing={playing}
@@ -281,34 +242,25 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
         </div>
       )}
 
-      {tab === "b" && sideB && (
+      {tab === 'b' && sideB && (
         <>
           <div className="side-b-head">
             <div className="side-b-label">Side B</div>
             <h2 className="side-b-title">New to Your Radar</h2>
             <div className="week-sub">
-              {sideB.tracks.length} songs from{" "}
-              {new Set(sideB.tracks.map((t) => t.artist)).size} new band
-              {new Set(sideB.tracks.map((t) => t.artist)).size === 1 ? "" : "s"}
+              {sideB.tracks.length} songs from {new Set(sideB.tracks.map((t) => t.artist)).size} new band
+              {new Set(sideB.tracks.map((t) => t.artist)).size === 1 ? '' : 's'}
             </div>
           </div>
-          <button
-            className="play-side alt"
-            onClick={() => player.playQueue(sideB.tracks, 0)}
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-              aria-hidden="true"
-            >
+          <button className="play-side alt" onClick={() => player.playQueue(sideB.tracks, 0)}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M7 4.5v15l13-7.5z" />
             </svg>
             Play side B
           </button>
           <StubList
             onToast={toast}
+            onFullShow={fullShow}
             tracks={sideB.tracks}
             nowKey={nowKey}
             playing={playing}
@@ -318,29 +270,22 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
         </>
       )}
 
-      {tab === "favs" && g && (
+      {tab === 'favs' && g && (
         <div className="favs">
           <div className="side-b-head">
             <div className="side-b-label">All-time</div>
             <h2 className="side-b-title">Group Favorites</h2>
             <div className="week-sub">
-              {favs.length} song{favs.length === 1 ? "" : "s"}{" "}
-              {favMode === "mine" ? "you fired" : "the group fired"}, most fires
-              first
+              {favs.length} song{favs.length === 1 ? '' : 's'} {favMode === 'mine' ? 'you fired' : 'the group fired'},
+              most fires first
             </div>
           </div>
           <div className="fav-controls">
             <span className="seg">
-              <button
-                className={favMode === "all" ? "on r1" : ""}
-                onClick={() => setFavMode("all")}
-              >
+              <button className={favMode === 'all' ? 'on r1' : ''} onClick={() => setFavMode('all')}>
                 Everyone
               </button>
-              <button
-                className={favMode === "mine" ? "on r1" : ""}
-                onClick={() => setFavMode("mine")}
-              >
+              <button className={favMode === 'mine' ? 'on r1' : ''} onClick={() => setFavMode('mine')}>
                 Just mine
               </button>
             </span>
@@ -354,13 +299,7 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
                   )
                 }
               >
-                <svg
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
-                  aria-hidden="true"
-                >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <path d="M7 4.5v15l13-7.5z" />
                 </svg>
                 Play all
@@ -370,6 +309,7 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
           {favTracks.length ? (
             <StubList
               onToast={toast}
+              onFullShow={fullShow}
               tracks={favTracks}
               nowKey={nowKey}
               playing={playing}
@@ -377,30 +317,18 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
               offset={4}
             />
           ) : (
-            <div className="empty">
-              Nothing yet. Tap the fire on a song you love and it lands here.
-            </div>
+            <div className="empty">Nothing yet. Tap the fire on a song you love and it lands here.</div>
           )}
           {favs.length > 10 && (
-            <button
-              className="link small-link fav-more"
-              onClick={() => setFavOpen((v) => !v)}
-            >
-              {favOpen
-                ? "Show top 10"
-                : `Show all ${Math.min(favs.length, 50)}`}
+            <button className="link small-link fav-more" onClick={() => setFavOpen((v) => !v)}>
+              {favOpen ? 'Show top 10' : `Show all ${Math.min(favs.length, 50)}`}
             </button>
           )}
         </div>
       )}
 
       {toastMsg && <div className="toast">{toastMsg}</div>}
-      {commentsFor && commentTrack && (
-        <CommentsSheet
-          track={commentTrack}
-          onClose={() => setCommentsFor(null)}
-        />
-      )}
+      {commentsFor && commentTrack && <CommentsSheet track={commentTrack} onClose={() => setCommentsFor(null)} />}
 
       {weeks.length > 1 && (
         <div className="past">
@@ -419,16 +347,14 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
                   }}
                 >
                   <span className="track-text">
-                    <span className="title">
-                      {w.id === weeks[0].id ? `This week · ${w.name}` : w.name}
-                    </span>
+                    <span className="title">{w.id === weeks[0].id ? `This week · ${w.name}` : w.name}</span>
                     <span className="sub">
-                      {w.tracks.length} song{w.tracks.length === 1 ? "" : "s"} ·{" "}
+                      {w.tracks.length} song{w.tracks.length === 1 ? '' : 's'} ·{' '}
                       {w.tracks
                         .map((t) => t.artist)
                         .filter((a, i, arr) => arr.indexOf(a) === i)
                         .slice(0, 3)
-                        .join(", ")}
+                        .join(', ')}
                     </span>
                   </span>
                 </button>
@@ -442,19 +368,17 @@ export function ThisWeek({ onGoServices }: { onGoServices: () => void }) {
 
 /** "Nov 29, 1997 · 29 years ago · The Centrum" from a "1997-11-29 · The Centrum" subtitle. */
 function historyWhen(subtitle?: string) {
-  const [d, ...rest] = (subtitle ?? "").split(" · ");
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d ?? "");
-  if (!m) return subtitle ?? "";
-  const when = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(
-    "en-US",
-    { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" },
-  );
+  const [d, ...rest] = (subtitle ?? '').split(' · ');
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d ?? '');
+  if (!m) return subtitle ?? '';
+  const when = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
   const ago = new Date().getFullYear() - +m[1];
-  return [
-    when,
-    `${ago} year${ago === 1 ? "" : "s"} ago`,
-    ...rest.slice(0, 1),
-  ].join(" · ");
+  return [when, `${ago} year${ago === 1 ? '' : 's'} ago`, ...rest.slice(0, 1)].join(' · ');
 }
 
 function WeekHeader({ title, sub }: { title: string; sub: string }) {
@@ -481,16 +405,17 @@ function StubList(props: {
   /** Shift the stub colors so Side B doesn't start on the same color as Side A. */
   offset?: number;
   onToast: (msg: string) => void;
+  onFullShow: (t: Track) => void;
 }) {
-  const { tracks, nowKey, playing, onComments, onSwap, onToast } = props;
+  const { tracks, nowKey, playing, onComments, onSwap, onToast, onFullShow } = props;
   const offset = props.offset ?? 0;
   const tickets = groupRuns(tracks);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [adding, setAdding] = useState<Track[] | null>(null);
   const [hint] = useState(() => {
     try {
-      if (localStorage.getItem("setlist.swipeHint")) return false;
-      localStorage.setItem("setlist.swipeHint", "1");
+      if (localStorage.getItem('setlist.swipeHint')) return false;
+      localStorage.setItem('setlist.swipeHint', '1');
       return true;
     } catch {
       return false;
@@ -505,15 +430,9 @@ function StubList(props: {
         const { date, place } = splitSubtitle(t);
         const ok = playable(t);
         const on = g.tracks.some((x) => x.key === nowKey);
-        const nowTitle =
-          on && g.tracks.length > 1
-            ? g.tracks.find((x) => x.key === nowKey)?.title
-            : null;
+        const nowTitle = on && g.tracks.length > 1 ? g.tracks.find((x) => x.key === nowKey)?.title : null;
         const d = g.tracks.reduce((sum, x) => sum + (duration(x) ?? 0), 0);
-        const title =
-          g.tracks.length > 1
-            ? g.tracks.map((x) => x.title).join(" > ")
-            : t.title;
+        const title = g.tracks.length > 1 ? g.tracks.map((x) => x.title).join(' > ') : t.title;
         return (
           <div key={t.key}>
             <Swipe
@@ -524,28 +443,25 @@ function StubList(props: {
                 ...(hasFullShow(t)
                   ? [
                       {
-                        label: "Full show",
-                        icon: "≣",
-                        tone: "a",
-                        run: () =>
-                          void playFullShow(t).then((m) => m && onToast(m)),
+                        label: 'Full show',
+                        icon: '≣',
+                        tone: 'a',
+                        run: () => onFullShow(t),
                       },
                     ]
                   : []),
                 {
-                  label: "Add to playlist",
-                  icon: "＋",
-                  tone: "b",
+                  label: 'Add to playlist',
+                  icon: '＋',
+                  tone: 'b',
                   run: () => setAdding(g.tracks),
                 },
-                ...(onSwap &&
-                g.tracks.length === 1 &&
-                t.shows?.some((r) => r.source !== "youtube")
+                ...(onSwap && g.tracks.length === 1 && t.shows?.some((r) => r.source !== 'youtube')
                   ? [
                       {
-                        label: "Swap",
-                        icon: "⇄",
-                        tone: "c",
+                        label: 'Swap',
+                        icon: '⇄',
+                        tone: 'c',
                         run: () => onSwap(t.key),
                       },
                     ]
@@ -553,18 +469,15 @@ function StubList(props: {
               ]}
             >
               <button
-                className={`stub-card ${ok ? "" : "dim"} ${on ? "on" : ""}`}
+                className={`stub-card ${ok ? '' : 'dim'} ${on ? 'on' : ''}`}
                 style={{ background: c.bg }}
                 onClick={() => ok && player.playQueue(tracks, start)}
                 aria-label={`Play ${title} by ${t.artist}`}
               >
                 <span className="stub-num" style={{ color: c.ink }}>
-                  {on && playing ? "♪" : n + 1}
+                  {on && playing ? '♪' : n + 1}
                 </span>
-                <span
-                  className="stub-main"
-                  style={{ borderRightColor: c.dash }}
-                >
+                <span className="stub-main" style={{ borderRightColor: c.dash }}>
                   {t.backup && (
                     <span
                       className="stub-tag"
@@ -577,19 +490,17 @@ function StubList(props: {
                   <span className="stub-title">{title}</span>
                   <span className="stub-sub">
                     {t.artist}
-                    {place ? ` · ${place}` : ""}
-                    {nowTitle ? ` · now: ${nowTitle}` : ""}
+                    {place ? ` · ${place}` : ''}
+                    {nowTitle ? ` · now: ${nowTitle}` : ''}
                   </span>
                   {t.note && (
                     <span className="stub-note" style={{ color: c.ink }}>
-                      {t.note.length > 120
-                        ? `${t.note.slice(0, 117)}…`
-                        : t.note}
+                      {t.note.length > 120 ? `${t.note.slice(0, 117)}…` : t.note}
                     </span>
                   )}
                 </span>
                 <span className="stub-side">
-                  <span className="stub-date">{date || "NEW"}</span>
+                  <span className="stub-date">{date || 'NEW'}</span>
                   {d ? <span className="stub-dur">{fmt(d)}</span> : null}
                 </span>
               </button>
@@ -671,7 +582,7 @@ function Swipe(props: {
         ))}
       </div>
       <div
-        className={`swipe-front ${dx == null ? "settle" : ""}`}
+        className={`swipe-front ${dx == null ? 'settle' : ''}`}
         style={{ transform: `translateX(${x}px)` }}
         onPointerDown={(e) => {
           drag.current = {
@@ -690,8 +601,7 @@ function Swipe(props: {
           if (d.horiz == null) {
             if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
             d.horiz = Math.abs(mx) > Math.abs(my);
-            if (d.horiz)
-              (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+            if (d.horiz) (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
           }
           if (!d.horiz) return;
           d.moved = true;
@@ -740,8 +650,7 @@ function groupRuns(tracks: Track[]) {
     const joins =
       !!last &&
       last.artist === t.artist &&
-      ((!!t.run && t.run === last.run) ||
-        (!t.run && /^Continues the .+ run\.$/.test(t.note ?? "")));
+      ((!!t.run && t.run === last.run) || (!t.run && /^Continues the .+ run\.$/.test(t.note ?? '')));
     if (joins) prev.tracks.push(t);
     else out.push({ tracks: [t] });
   }

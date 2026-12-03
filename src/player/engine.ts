@@ -94,6 +94,11 @@ class PlayerEngine {
     return t ? (resolve(t) ?? t) : undefined;
   }
 
+  /** Call inside a tap when playback will start only after a network wait (iOS needs the tap). */
+  prime() {
+    sharedAudio.prime();
+  }
+
   /** Replace the queue and start at `startIndex`. */
   playQueue(queue: Track[], startIndex = 0) {
     // Unlock the shared audio element during this tap, so a later handoff

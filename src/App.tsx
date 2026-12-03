@@ -121,7 +121,7 @@ export default function App() {
         </button>
       )}
       <main>
-        {tab === 'week' && <ThisWeek onGoServices={() => setTab('services')} />}
+        {tab === 'week' && <ThisWeek onGoServices={() => setTab('services')} onOpenQueue={() => setTab('queue')} />}
         {/* Keep Browse mounted so you don't lose your place when switching tabs. */}
         <div hidden={tab !== 'browse'}>
           <Browse onAdd={setAdding} onNugsLogin={openNugsLogin} />
