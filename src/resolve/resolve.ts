@@ -262,7 +262,8 @@ function finish(input: string, context: string | undefined, base: ShowData, foun
  * highlight", "the one to hear") win, then the first one mentioned.
  */
 export function guessHighlight(tracks: Track[], context: string): number {
-  const ctx = ` ${normTitle(context)} `;
+  // Blank out numeric dates first: "7/30/25" would otherwise read as a "7:30" jam-length cue.
+  const ctx = ` ${normTitle(context.replace(/\b\d{1,4}[-/.]\d{1,2}[-/.]\d{2,4}\b/g, ' '))} `;
   const cue = /\b(\d{1,2} \d{2}|\d{1,3} minute|highlight|standout|centerpiece|one to hear|best|peak|monster|epic)\b/g;
   const cues: number[] = [];
   for (let m; (m = cue.exec(ctx)); ) cues.push(m.index);

@@ -542,7 +542,7 @@ export function enforce(
   let history: WeeklyPick | null = null;
   const out: WeeklyPick[] = [];
   const drop = (p: WeeklyPick, reason: string) => dropped.push({ artist: p.artist, date: p.date, highlight: p.highlight, reason });
-  const song = (x: string) => x.toLowerCase().replace(/\(.*?\)|[^a-z0-9]+/g, '');
+  const song = (x: string) => x.toLowerCase().replace(/\(.*?\)/g, '').replace(/[^a-z0-9]+/g, '');
   const repeat = (p: WeeklyPick) => {
     const mine = (p.segment?.length ? p.segment : p.highlight ? [p.highlight] : []).map(song);
     return already.some(
