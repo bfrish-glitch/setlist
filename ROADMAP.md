@@ -4,30 +4,31 @@
 
 A shared **This Week** playlist for a small group of friends: the week's standout live shows from **Phish, Billy Strings and King Gizzard & the Lizard Wizard**, plus one or two **new artists**, picked automatically every week.
 
-- **Today:** a friend's Claude routine emails the picks; Barry pastes the email into Setlist (Browse → 🔗 Links) and it builds the playlist.
-- **Next (Phase 4):** Setlist runs the research itself every week. No email.
+- **Today:** Setlist runs the research itself every week (Side A on Mondays, Side B new artists on Thursdays). The friend's email and the paste importer are retired.
 - Each pick goes in as its **highlight jam**, with the full show one tap away.
 - Everyone signs in with their own Setlist name and connects whichever services they have. Each song plays from the best source *that person* can use, so friends with no subscriptions can still play nearly everything.
 
-## Where things stand (Nov 21)
+## Where things stand (Dec 6)
 
 | | Status |
 |---|---|
-| Player with Relisten, nugs, Spotify, YouTube, archive.org | ✅ Live |
-| Friends group, invite link, shared playlists | ✅ Live |
-| Paste-an-email importer (7/7 on the real email in testing) | ✅ Live, being tested on real data |
-| archive.org search + Gizz Tapes fallbacks | ✅ Live |
-| Weekly picks in the app (Phase 4) | ✅ Live. Prompt v2 (wide net, 14-day window, Goose max 1) deployed Nov 22 |
-| Next up | LivePhish or YouTube search, then Phase 5 (friends layer) |
+| Player with Relisten, nugs, LivePhish, Spotify, YouTube, archive.org, Bandcamp | ✅ Live |
+| Browse: All tab searches every source; Spotify artists, albums and songs | ✅ Live |
+| Friends group: group code + personal sign-in codes, shared playlists, owner recovery | ✅ Live |
+| Weekly picks (Phase 4): Side A with a This Week in History pick, Side B new artists | ✅ Live, prompt v10 (picks need a real recording) |
+| This Week: Side A / Rewind / Side B / Favorites tabs, segue runs as one ticket, backups labeled | ✅ Live |
+| Friends layer: fires, comments, who's listened, group Favorites, push, feedback inbox | ✅ Live |
+| Paste-an-email importer (Browse → Links) | Removed Dec 1 |
+| Next up | Fire-based weighting of picks, then friends' own adds |
 
 ## Decisions so far
 
 | Question | Decision |
 |---|---|
 | Playlist contents | Highlight jam per pick, full show one tap away |
-| How picks arrive | Now: paste the email into Browse → 🔗 Links. Next: Setlist finds the picks itself every week (Phase 4), no email needed |
-| Sign-in | Private invite link + pick a name, no passwords |
-| Curation | Auto-publish the email's picks; friends can add their own finds |
+| How picks arrive | Setlist finds the picks itself every week (Phase 4). The paste importer was removed Dec 1 |
+| Sign-in | Short group code + a personal sign-in code per person, no passwords (was invite link + name until Dec 1) |
+| Curation | Auto-publish the weekly run; owner can swap a song or add a missed show |
 | Group size | No hard assumption. Spotify's 5-person cap barely matters since most of this music isn't on Spotify |
 
 ## Core idea: a song is a performance, not a service
@@ -60,21 +61,21 @@ Each listener's player picks the first source they can play, in their own prefer
 - Then look for the same show on the *other* services by artist + date, so it plays for everyone.
 - Fallback: when there's no link or it's dead, search by artist + date + venue.
 - Review screen: everything that resolved, and a short "needs a fix" list with one-tap alternatives.
-- Built: Browse → 🔗 Links takes one link, many, a whole email, or text like "Phish 7/30/25". Highlight jam comes from the link (phish.in/…/tweezer) or the curator's text ("the 30-minute Tweezer"); a picker overrides it. Songs carry every source found; dated YouTube uploads play from the matched audio (Relisten/nugs) with the video as backup. Playlist songs get a ≣ Full show button and show the curator's note.
+- Built (the Links screen was later removed, Dec 1; the resolver lives on in weekly picks and Full show): Browse → 🔗 Links took one link, many, a whole email, or text like "Phish 7/30/25". Highlight jam comes from the link (phish.in/…/tweezer) or the curator's text ("the 30-minute Tweezer"); a picker overrides it. Songs carry every source found; dated YouTube uploads play from the matched audio (Relisten/nugs) with the video as backup. Playlist songs get a ≣ Full show button and show the curator's note.
 - Note for Phase 4: nugs matching uses the importing person's nugs sign-in. A server-side import can match Relisten/archive/YouTube on its own; nugs alternates get added when someone with nugs opens the week.
 
-### Phase 3.5: More sources so fewer songs go missing — 1 & 2 ✅, 3–5 next
+### Phase 3.5: More sources so fewer songs go missing ✅
 Research findings: Relisten already matches phish.in for Phish (new shows in about 2 days). Billy Strings tapes reach archive.org within 1–3 days but not every show gets one (10/10 Everett exists only on nugs). KGLW tapes take 1–2 weeks.
 1. **archive.org search** (S): find tapes by collection + date (`BillyStrings`, `KingGizzardAndTheLizardWizard`) or `creator:` for other bands, before Relisten indexes them.
 2. **Gizz Tapes API** (S): `tapes.kglw.net/api/v1/shows/<date>.json`. More KGLW recordings than Relisten, labeled SBD/AUD, clean setlists. Prefer recordings whose ID contains the show date (one mislabeled item seen).
 3. **YouTube search** (M) ✅ built Nov 22, on once YOUTUBE_API_KEY is added: songs that only play on nugs/Spotify get a YouTube backup; picks with no source fall back to a YouTube video. Strict matching (artist + show date + song; covers/lessons skipped); searches cached a week.
-4. **LivePhish** (M): Barry has a subscription. LivePhish runs on nugs' platform, so it likely works like the nugs adapter (unofficial, per-user login, via the relay). Needs its own investigation first; official Phish soundboards would become an alternate for Phish picks.
-5. **Bandcamp embed** (S–M): for emerging bands and KGLW official bootlegs. Play-only iframe (no auto-advance control).
+4. **LivePhish** (M) ✅ built Dec 2 (see notes at the bottom): Barry has a subscription. LivePhish runs on nugs' platform, so it likely works like the nugs adapter (unofficial, per-user login, via the relay). Needs its own investigation first; official Phish soundboards would become an alternate for Phish picks.
+5. **Bandcamp** (S–M) ✅ built Dec 2–3: for emerging bands and KGLW official bootlegs. Ended up better than the embed plan: the server reads the free 128k streams, so Bandcamp tracks auto-advance like any other source, and full shows work.
 - Also done: nugs lookups page through big catalogs (Billy Strings has 1,000+ shows) to find a show by date.
 - Skipped: phish.in direct (same as Relisten), SoundCloud/Mixcloud/Audiomack (no jam content, closed APIs), keyless YouTube scraping (against ToS).
 - Reality: a show that exists only on nugs plays only for people with nugs, unless a YouTube copy exists.
 
-### Phase 4: Setlist curates the week itself (replaces the email) — built Nov 22, waiting on the API key for a real run
+### Phase 4: Setlist curates the week itself (replaces the email) ✅ live since Nov 22, now on prompt v10
 The friend's prompt moves into Setlist. Once a week the server researches the week's standout shows and new artists, then builds **Week of <date>** with the highlight jams. Nobody pastes anything.
 
 - **Weekly schedule:** a Cloudflare cron trigger on the existing Worker (e.g. Monday 8am ET).
@@ -86,7 +87,8 @@ The friend's prompt moves into Setlist. Once a week the server researches the we
 - **Cost:** first real run (Nov 22) was 23 searches + 1.3M tokens on Sonnet 5.5, about $2.90 (~$12/month weekly). Mostly search results re-read as input. Switched to the filtering search tool (web_search_20260209) with a 15-search cap; each run now shows an estimated $ in the panel. Next levers if still high: domain focus, fewer shows per band, Haiku for the search pass.
 - **How it publishes:** the server does the research (Durable Object alarm = the weekly schedule, Claude + web search, picks stored as JSON). The first group member's app to open afterward claims the run and builds the playlist with its own resolver and logins, so nugs sources get included when Barry's phone does it. Draft mode: the owner reviews in Services → Weekly picks → Review & publish.
 - **Prompt v2 (Nov 22):** wide net across jam + bluegrass with a watchlist instead of a fixed band list; shows from the last 14 days only; opens recap listing pages (JamBase, L4LM, elgoose fan reviews, Ryan Storm's Substack, phish.net) before searching; scores picks on agreement between sources and downgrades panned shows; per-band caps (Goose max 1, others max 2) enforced in code; ticket-spam domains blocked; up to 8 searches + 8 capped page fetches.
-- Paste-the-email stays as a manual fallback.
+- Later prompts: v4 moved candidate gathering into code with Claude as judge; v8 plays the praised segue run and adds ranked backups for picks with no free recording; v9 puts last week first, adds This Week in History and jam-level repeat checks; v10 requires a real recording (review sites never count).
+- Paste-the-email was kept as a fallback at first, then removed Dec 1.
 
 ### Side B: New to Your Radar ✅ (Nov 22)
 - Its own weekly run (Thursday 8am ET by default) with a discovery prompt: 1–2 new or emerging bands in jam/jamgrass/psych, 3 songs each (live versions preferred), why they fit and who they sound like; never repeats a featured band.
@@ -97,8 +99,10 @@ The friend's prompt moves into Setlist. Once a week the server researches the we
 - ✅ Home screen built around **This Week**, with past weeks archived below (Nov 22).
 - ✅ The curator's one-liner shown on each pick.
 - ✅ 🔥 reactions and short comments per song; "who's listened" (after 45s of play) (Nov 22).
-- "New week is up" push notification (done Nov 22) (works on iPhone for home-screen web apps).
-- Running **All-time favorites** built from reactions.
+- ✅ "New week is up" push notification (Nov 22) (works on iPhone for home-screen web apps).
+- ✅ **Group Favorites**: all-time list of fired songs, Everyone / Just mine, Play all (Dec 2).
+- ✅ This Week tabs: Side A, Rewind (This Week in History), Side B, Favorites, with unheard badges (Dec 3).
+- ✅ Send feedback: friends write from Friends, the owner gets a push and an inbox (Dec 3).
 - Friends' own adds, tagged with who added them.
 
 ### Redesign: make it groovy ✅ (design D, Nov 22)
@@ -108,16 +112,18 @@ The current look (near-black with a single yellow accent) is generic. Give Setli
 - Small touches: show cards that feel like ticket stubs or tape labels, source badges restyled to match, a proper app icon.
 - Mock up 2–3 directions to pick from before rebuilding, so it's a choice, not a guess.
 - Picked D (combo): A's plum + sunset glow, B's ticket stubs, C's numbered side-A layout with marker notes. Shrikhand / DM Sans / Space Mono / Permanent Marker. Canvas: "Setlist redesign directions".
+- Dec 3: restyled as **Faded Fillmore**: '67 poster lettering (self-hosted Monoton) for big headings, sun-faded inks on a dark ground, recolored tickets, badges, player bar and icon. Tickets slide left for Full show / Add to playlist / Swap.
 
 ### Later
-- Spotify artist and album pages (search is songs-only today, capped at 10 results).
-- Cross-service search box.
-- Apple Music (needs an Apple Developer account, $99/yr).
+- ✅ Spotify artist and album pages (Dec 2). Search covers songs, artists and albums (10 of each per query).
+- ✅ Cross-service search: Browse → All (Dec 3).
+- Apple Music (parked; needs an Apple Developer account, $99/yr).
 
 ## Open questions
-0. **Next build:** LivePhish (official Phish soundboards) or YouTube search (needs a free Google API key)?
-1. **Anthropic API key** for Phase 4: add as repo secret ANTHROPIC_API_KEY, then rerun the server deploy.
-3. **Prompt v2:** refine the friend's prompt once the in-app version runs (more bands? fewer picks? song-level highlights required).
+0. ~~Next build: LivePhish or YouTube search?~~ Both built.
+1. ~~Anthropic API key for Phase 4~~ Added; weekly runs are live.
+2. **Fire-based weighting:** how much should the group's fires steer future picks?
+3. **Prompt tuning:** refine the friend's prompt once the in-app version runs (more bands? fewer picks? song-level highlights required).
 
 ## Weekly pick quality (Nov 22)
 - [x] Two-stage pipeline: code gathers candidates (L4LM, Glide, Relix, Grateful Web, Ryan Storm, JamBase feed + recaps page, Relisten shows for watchlist bands), Claude judges them (prompt v4)
