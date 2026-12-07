@@ -10,6 +10,7 @@ import {
   type DiscoveryConfig,
   type WeeklyConfig,
 } from './weekly';
+import { buildTaste, discoveryTasteText, tasteText, type ReactionRow } from './taste';
 import { candidatesText, gatherCandidates, normName, type Candidates } from './candidates';
 import { generateVapid, sendPush, type VapidKeys } from './push';
 
@@ -141,6 +142,7 @@ export class Group extends DurableObject<GroupEnv> {
     if (!cols.includes('candidates')) this.sql.exec('ALTER TABLE runs ADD COLUMN candidates TEXT');
     if (!cols.includes('considered')) this.sql.exec('ALTER TABLE runs ADD COLUMN considered TEXT');
     if (!cols.includes('label')) this.sql.exec('ALTER TABLE runs ADD COLUMN label TEXT');
+    if (!cols.includes('taste')) this.sql.exec('ALTER TABLE runs ADD COLUMN taste TEXT');
     // Side B playlists were once saved as 'normal'; relabel them from their runs.
     this.sql.exec(
       "UPDATE playlists SET kind = 'discovery' WHERE kind = 'normal' AND id IN (SELECT playlist_id FROM runs WHERE kind = 'discovery' AND playlist_id IS NOT NULL)",
@@ -885,7 +887,7 @@ export class Group extends DurableObject<GroupEnv> {
       missed: r.missed ? JSON.parse(r.missed) : [],
       dropped: r.dropped ? JSON.parse(r.dropped) : [],
       considered: r.considered ? JSON.parse(r.considered) : [],
-      ...(full ? { raw: r.raw, candidates: r.candidates ? JSON.parse(r.candidates) : null } : {}),
+      ...(full ? { raw: r.raw, candidates: r.candidates ? JSON.parse(r.candidates) : null, taste: r.taste ?? null } : {}),
     };
   }
 
@@ -907,6 +909,18 @@ export class Group extends DurableObject<GroupEnv> {
       runs,
       ...(owner ? { examples: this.examples() } : {}),
     };
+  }
+
+  /** Every 🔥 and listen on a shared playlist song, for the group-taste block. */
+  private reactionRows(): ReactionRow[] {
+    return this.sql
+      .exec<{ item_id: string; member_id: string; kind: string; created_at: number; pkind: string; track: string }>(
+        `SELECT r.item_id, r.member_id, r.kind, r.created_at, p.kind AS pkind, i.track
+           FROM reactions r JOIN items i ON i.id = r.item_id JOIN playlists p ON p.id = i.playlist_id
+          WHERE r.kind IN ('fire', 'listened')`,
+      )
+      .toArray()
+      .map((r) => ({ itemId: r.item_id, memberId: r.member_id, kind: r.kind, createdAt: r.created_at, playlistKind: r.pkind, track: r.track }));
   }
 
   /** Shows the owner said a run missed. They calibrate future prompts. */
@@ -1067,7 +1081,10 @@ export class Group extends DurableObject<GroupEnv> {
           const row = this.sql.exec<{ candidates: string | null }>('SELECT candidates FROM runs WHERE id = ?', ref.fromRun).toArray()[0];
           taped = row?.candidates ? (JSON.parse(row.candidates) as Candidates).shows.map((x) => ({ artist: x.artist, date: x.date })) : [];
         }
-        const t = await curate(this.env.ANTHROPIC_API_KEY!, cfg, [], base, ref.candidates, examples, ref.today, taped);
+        // Today's taste, minus fires on that week's own shows (those would be the answers).
+        const taste = tasteText(buildTaste(this.reactionRows(), Date.now(), (d) => !!d && d >= start && d <= end));
+        if (taste) this.sql.exec('UPDATE runs SET taste = ? WHERE id = ?', taste, id);
+        const t = await curate(this.env.ANTHROPIC_API_KEY!, cfg, [], base, ref.candidates, examples, ref.today, taped, taste);
         this.sql.exec(
           "UPDATE runs SET status = 'ready', finished_at = ?, picks = ?, dropped = ?, considered = ?, raw = ?, searches = ?, input_tokens = ?, output_tokens = ? WHERE id = ?",
           now(),
@@ -1082,9 +1099,12 @@ export class Group extends DurableObject<GroupEnv> {
         );
         return;
       }
+      const groupTaste = buildTaste(this.reactionRows());
+      const taste = kind === 'discovery' ? discoveryTasteText(groupTaste) : tasteText(groupTaste);
+      if (taste) this.sql.exec('UPDATE runs SET taste = ? WHERE id = ?', taste, id);
       const res =
         kind === 'discovery'
-          ? await discover(this.env.ANTHROPIC_API_KEY!, this.discoveryConfig(), this.config().watchlist, [...new Set(past.map((p) => p.artist))], base)
+          ? await discover(this.env.ANTHROPIC_API_KEY!, this.discoveryConfig(), this.config().watchlist, [...new Set(past.map((p) => p.artist))], base, taste)
           : await curate(
               this.env.ANTHROPIC_API_KEY!,
               this.config(),
@@ -1103,6 +1123,7 @@ export class Group extends DurableObject<GroupEnv> {
               this.examples().slice(0, 12),
               Date.now(),
               cands?.shows.map((x) => ({ artist: x.artist, date: x.date })) ?? [],
+              taste,
             );
       if (res.considered) this.sql.exec('UPDATE runs SET considered = ? WHERE id = ?', JSON.stringify(res.considered), id);
       this.sql.exec(

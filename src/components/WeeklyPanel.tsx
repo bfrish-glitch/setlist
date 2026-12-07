@@ -323,6 +323,7 @@ function RunSummary({ run, owner, model, onReview }: { run: WeeklyRun; owner: bo
   const [open, setOpen] = useState(false);
   const [raw, setRaw] = useState(false);
   const [why, setWhy] = useState(false);
+  const [taste, setTaste] = useState(false);
   const considered = run.considered ?? [];
   const passed = considered.filter((c) => c.decision === 'passed');
   const label =
@@ -419,6 +420,14 @@ function RunSummary({ run, owner, model, onReview }: { run: WeeklyRun; owner: bo
                   )}
                 </div>
               )}
+            </li>
+          )}
+          {owner && run.taste && (
+            <li>
+              <button className="link small-link" onClick={() => setTaste((v) => !v)}>
+                {taste ? 'Hide' : 'Show'} the group taste it used
+              </button>
+              {taste && <pre className="raw">{run.taste}</pre>}
             </li>
           )}
           {owner && run.raw && (
