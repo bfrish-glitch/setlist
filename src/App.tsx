@@ -14,6 +14,7 @@ import { JoinSheet } from './components/GroupSheets';
 import { group, takeDeviceCodeFromUrl, takeInviteFromUrl, useGroup } from './group/group';
 import { InstallGuide, Welcome, shouldGuideInstall } from './components/Welcome';
 import { autoPublishIfReady } from './weekly/weekly';
+import { buildMyMoods } from './mood/mood';
 import { reloadToLatest, useUpdateAvailable } from './update';
 import { startListenTracking } from './social/social';
 
@@ -109,7 +110,11 @@ export default function App() {
   useEffect(() => {
     const check = () => {
       if (document.visibilityState !== 'visible' || !group.signedIn()) return;
-      void autoPublishIfReady((m) => setToast(m)).then((m) => m && setToast(m));
+      void autoPublishIfReady((m) => setToast(m))
+        .then((m) => m && setToast(m))
+        // Then any mood mix of mine that finished while the app was closed.
+        .then(() => buildMyMoods(undefined, (m) => setToast(m)))
+        .then((m) => m && setToast(m));
     };
     const t = setTimeout(check, 2500);
     document.addEventListener('visibilitychange', check);

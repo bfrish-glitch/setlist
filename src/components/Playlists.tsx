@@ -6,6 +6,7 @@ import { player, usePlayer } from '../player/engine';
 import { playable, sourceOrder, sources } from '../sources';
 import { Header, Loading, SourceBadge, TrackRow, fmt } from './common';
 import { useGroup } from '../group/group';
+import { MoodMix } from './MoodMix';
 
 export function Playlists() {
   const all = usePlaylists();
@@ -56,6 +57,7 @@ export function Playlists() {
           These playlists live on this phone only. Join your friends group (Services) to share them.
         </div>
       )}
+      {g && <MoodMix onOpen={setOpenId} />}
       {g && !playlists.isLoaded() && <Loading what="shared playlists" />}
       {playlists.lastError() && <div className="warn pad">{playlists.lastError()}</div>}
       {all.length === 0 && playlists.isLoaded() && (
@@ -72,7 +74,7 @@ export function Playlists() {
             <button key={p.id} className="row nav" onClick={() => setOpenId(p.id)}>
               <span className="track-text">
                 <span className="title">
-                  {p.kind === 'weekly' ? '📅 ' : ''}
+                  {p.kind === 'weekly' ? '📅 ' : p.kind === 'mood' ? '🌀 ' : ''}
                   {p.name}
                 </span>
                 <span className="sub">
