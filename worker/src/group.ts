@@ -11,7 +11,7 @@ import {
   type WeeklyConfig,
 } from './weekly';
 import { buildTaste, discoveryTasteText, tasteText, type ReactionRow } from './taste';
-import { candidatesText, gatherCandidates, normName, type Candidates } from './candidates';
+import { candidatesText, gatherCandidates, normName, tapesUnavailable, type Candidates } from './candidates';
 import { generateVapid, sendPush, type VapidKeys } from './push';
 
 /** Codes people type: no 0/O or 1/I mixups, case and dashes don't matter. */
@@ -449,6 +449,10 @@ export class Group extends DurableObject<GroupEnv> {
       : { title: 'This Week is up', body: `${picks.length} jam${picks.length === 1 ? '' : 's'}: ${list}`, tag: 'side-a' };
   }
 
+  private ownerId() {
+    return this.sql.exec<{ id: string }>("SELECT id FROM members WHERE role = 'owner' ORDER BY rowid LIMIT 1").toArray()[0]?.id ?? null;
+  }
+
   private memberCount() {
     return this.sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM members').one().n;
   }
@@ -848,7 +852,7 @@ export class Group extends DurableObject<GroupEnv> {
     if (this.runningRun()) return; // the alarm handler reschedules when it finishes
     const times = [
       this.requested().length ? Date.now() + 500 : null,
-      this.getMeta('notify_pending') ? Date.now() + 1000 : null,
+      this.getMeta('notify_pending') || this.getMeta('owner_alert_pending') ? Date.now() + 1000 : null,
       this.nextFor('weekly'),
       this.nextFor('discovery'),
     ].filter(
@@ -1022,9 +1026,12 @@ export class Group extends DurableObject<GroupEnv> {
   async alarm() {
     this.migrate();
     const pending = this.getMeta('notify_pending');
-    if (pending) {
-      this.sql.exec("DELETE FROM meta WHERE key = 'notify_pending'");
-      await this.notify(JSON.parse(pending)).catch(() => 0);
+    const alert = this.getMeta('owner_alert_pending');
+    if (pending || alert) {
+      this.sql.exec("DELETE FROM meta WHERE key IN ('notify_pending', 'owner_alert_pending')");
+      if (pending) await this.notify(JSON.parse(pending)).catch(() => 0);
+      const owner = alert ? this.ownerId() : null;
+      if (alert && owner) await this.notify(JSON.parse(alert), { only: owner }).catch(() => 0);
       await this.schedule();
       return;
     }
@@ -1144,6 +1151,15 @@ export class Group extends DurableObject<GroupEnv> {
         this.setMeta('notify_pending', JSON.stringify(this.runMessage(kind, res.picks)));
         await this.ctx.storage.setAlarm(Date.now() + 2000);
       }
+      // A scheduled Side A run that came back under half its target: tell the owner why, so a
+      // broken source doesn't pass for a quiet week.
+      if (trigger === 'weekly' && kind === 'weekly') {
+        const thin = thinRunAlert(res.picks, this.config().picks, cands);
+        if (thin) {
+          this.setMeta('owner_alert_pending', JSON.stringify(thin));
+          await this.ctx.storage.setAlarm(Date.now() + 2000);
+        }
+      }
     } catch (e) {
       this.sql.exec(
         "UPDATE runs SET status = 'error', finished_at = ?, error = ? WHERE id = ?",
@@ -1197,4 +1213,22 @@ export class Group extends DurableObject<GroupEnv> {
       await this.notify(this.runMessage(kind, r.picks ? JSON.parse(r.picks) : []), { except: me.id }).catch(() => 0);
     return { ok: true };
   }
+}
+
+/** Owner push for a Side A run under half its target, naming any candidate source that failed. */
+export function thinRunAlert(picks: { kind: string; backup?: boolean }[], target: number, cands: Candidates | null) {
+  const mains = picks.filter((p) => !p.backup && p.kind !== 'history').length;
+  if (mains >= Math.ceil(target / 2)) return null;
+  const failed = cands ? cands.sources.filter((s) => !s.ok).map((s) => s.name) : ['the whole candidate list'];
+  const why = tapesUnavailable(cands ?? { articles: [], shows: [], sources: [] })
+    ? 'The tape list (Relisten) failed, so it couldn’t confirm recordings.'
+    : failed.length
+      ? `Sources down: ${failed.join(', ')}.`
+      : 'All sources answered, so it may just be a quiet week.';
+  return {
+    title: 'Side A came back thin',
+    body: `${mains} of ${target} picks. ${why} Check the run in Friends › Side A.`,
+    tag: 'side-a-thin',
+    url: '/setlist/',
+  };
 }
