@@ -32,8 +32,11 @@ export interface Track {
   note?: string;
   /** Shared playlists: who added it. */
   addedBy?: string;
-  /** Shared playlists: member ids who 🔥'd / listened, and the comment count. */
-  social?: { fire: string[]; listened: string[]; comments: number };
+  /**
+   * Shared playlists: member ids who 🔥'd / listened / voted it jam of the week
+   * (weekly playlists only), and the comment count.
+   */
+  social?: { fire: string[]; listened: string[]; vote?: string[]; comments: number };
   /** Songs from one praised segue run share this, so they show as one ticket. */
   run?: string;
   /** Weekly picks: a ranked backup that filled a slot a top pick couldn't. */

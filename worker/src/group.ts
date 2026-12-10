@@ -300,7 +300,7 @@ export class Group extends DurableObject<GroupEnv> {
     if (method === 'POST' && path === '/weekly/publish') return this.publishRun(me, body);
 
     // ---- reactions, comments, listens on a playlist song ----
-    const item = /^\/items\/([\w-]+)\/(fire|listened|comments)$/.exec(path);
+    const item = /^\/items\/([\w-]+)\/(fire|listened|comments|vote)$/.exec(path);
     if (item) {
       const [, itemId, what] = item;
       this.mustHaveItem(itemId);
@@ -319,6 +319,7 @@ export class Group extends DurableObject<GroupEnv> {
         );
         return this.social(itemId);
       }
+      if (what === 'vote' && method === 'POST') return this.vote(me, itemId);
       if (what === 'comments' && method === 'GET') return this.commentsFor(itemId);
       if (what === 'comments' && method === 'POST') {
         const text = String(body.text ?? '').trim().replace(/\s+\n/g, '\n').slice(0, 500);
@@ -596,8 +597,31 @@ export class Group extends DurableObject<GroupEnv> {
     return {
       fire: rows.filter((r) => r.kind === 'fire').map((r) => r.member_id),
       listened: rows.filter((r) => r.kind === 'listened').map((r) => r.member_id),
+      vote: rows.filter((r) => r.kind === 'vote').map((r) => r.member_id),
       comments,
     };
+  }
+
+  /**
+   * Jam of the week: one vote each, on a Side A jam in the newest weekly
+   * playlist. Voting again moves your vote; voting for your pick takes it back.
+   * The poll closes when the next week publishes. Answers with every song's
+   * social in that playlist, since a moved vote changes two of them.
+   */
+  private vote(me: Member, itemId: string) {
+    const it = this.sql.exec<{ playlist_id: string; track: string }>('SELECT playlist_id, track FROM items WHERE id = ?', itemId).one();
+    const latest = this.sql.exec<{ id: string }>("SELECT id FROM playlists WHERE kind = 'weekly' ORDER BY created_at DESC LIMIT 1").toArray()[0];
+    if (latest?.id !== it.playlist_id) throw new ApiError(409, 'Voting closed when the next week dropped');
+    if (isHistoryTrack(it.track)) throw new ApiError(400, 'Only Side A jams are on the ballot');
+    const had = this.sql.exec("SELECT 1 FROM reactions WHERE item_id = ? AND member_id = ? AND kind = 'vote'", itemId, me.id).toArray().length;
+    this.sql.exec(
+      "DELETE FROM reactions WHERE kind = 'vote' AND member_id = ? AND item_id IN (SELECT id FROM items WHERE playlist_id = ?)",
+      me.id,
+      it.playlist_id,
+    );
+    if (!had) this.sql.exec("INSERT INTO reactions (item_id, member_id, kind, created_at) VALUES (?, ?, 'vote', ?)", itemId, me.id, now());
+    const ids = this.sql.exec<{ id: string }>('SELECT id FROM items WHERE playlist_id = ?', it.playlist_id).toArray();
+    return { social: Object.fromEntries(ids.map((r) => [r.id, this.social(r.id)])) };
   }
 
   private commentsFor(itemId: string) {
@@ -915,13 +939,13 @@ export class Group extends DurableObject<GroupEnv> {
     };
   }
 
-  /** Every 🔥 and listen on a shared playlist song, for the group-taste block. */
+  /** Every 🔥, listen and jam-of-the-week vote on a shared playlist song, for the group-taste block. */
   private reactionRows(): ReactionRow[] {
     return this.sql
       .exec<{ item_id: string; member_id: string; kind: string; created_at: number; pkind: string; track: string }>(
         `SELECT r.item_id, r.member_id, r.kind, r.created_at, p.kind AS pkind, i.track
            FROM reactions r JOIN items i ON i.id = r.item_id JOIN playlists p ON p.id = i.playlist_id
-          WHERE r.kind IN ('fire', 'listened')`,
+          WHERE r.kind IN ('fire', 'listened', 'vote')`,
       )
       .toArray()
       .map((r) => ({ itemId: r.item_id, memberId: r.member_id, kind: r.kind, createdAt: r.created_at, playlistKind: r.pkind, track: r.track }));
@@ -1212,6 +1236,16 @@ export class Group extends DurableObject<GroupEnv> {
     if (r.trigger === 'weekly' && !this.cfgFor(kind).autoPublish)
       await this.notify(this.runMessage(kind, r.picks ? JSON.parse(r.picks) : []), { except: me.id }).catch(() => 0);
     return { ok: true };
+  }
+}
+
+/** The This Week in History pick rides in the weekly playlist but isn't on the ballot. */
+export function isHistoryTrack(json: string) {
+  try {
+    const t = JSON.parse(json) as { history?: unknown; note?: unknown };
+    return !!t.history || (typeof t.note === 'string' && /^This Week in History ·/.test(t.note));
+  } catch {
+    return false;
   }
 }
 

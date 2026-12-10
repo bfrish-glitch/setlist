@@ -15,7 +15,7 @@ export interface Comment {
   at: number;
 }
 
-export const EMPTY_SOCIAL: Social = { fire: [], listened: [], comments: 0 };
+export const EMPTY_SOCIAL: Social = { fire: [], listened: [], vote: [], comments: 0 };
 
 export async function toggleFire(t: Track) {
   const me = group.get()?.me.id;
@@ -29,6 +29,38 @@ export async function toggleFire(t: Track) {
   } catch {
     playlists.setSocial(t.key, cur);
   }
+}
+
+/**
+ * Jam of the week: your one vote on this week's Side A. Voting for another jam
+ * moves it; voting for your pick again takes it back. `ballot` is every jam on
+ * the ballot, so the vote can move off your old pick on screen right away.
+ */
+export async function castVote(t: Track, ballot: Track[]) {
+  const me = group.get()?.me.id;
+  if (!me) return;
+  const before = ballot.map((x) => [x.key, x.social ?? EMPTY_SOCIAL] as const);
+  const had = (t.social?.vote ?? []).includes(me);
+  for (const [key, s] of before) {
+    const vote = (s.vote ?? []).filter((x) => x !== me);
+    if (key === t.key && !had) vote.push(me);
+    playlists.setSocial(key, { ...s, vote });
+  }
+  try {
+    const r = await api<{ social: Record<string, Social> }>(`/items/${t.key}/vote`, {});
+    for (const [key, s] of Object.entries(r.social)) playlists.setSocial(key, s);
+  } catch (e) {
+    for (const [key, s] of before) playlists.setSocial(key, s);
+    throw e;
+  }
+}
+
+/** Ballot results: the jam(s) with the most votes (none before anyone votes) and how many people voted. */
+export function tally(ballot: Track[]) {
+  const count = (t: Track) => t.social?.vote?.length ?? 0;
+  const top = Math.max(0, ...ballot.map(count));
+  const voters = new Set(ballot.flatMap((t) => t.social?.vote ?? []));
+  return { top, leaders: top ? ballot.filter((t) => count(t) === top) : [], voters: voters.size };
 }
 
 export async function loadComments(key: string) {

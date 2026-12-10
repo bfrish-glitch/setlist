@@ -20,16 +20,37 @@ const Ear = () => (
   </svg>
 );
 
+const Ballot = ({ filled }: { filled: boolean }) => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="3" y="3" width="18" height="18" rx="3" fill={filled ? 'currentColor' : 'none'} />
+    <path d="M7.5 12.5l3 3 6-6.5" stroke={filled ? 'var(--bg)' : 'currentColor'} opacity={filled ? 1 : 0.35} />
+  </svg>
+);
+
 const list = (xs: string[]) => (xs.length <= 2 ? xs.join(' & ') : `${xs.slice(0, 2).join(', ')} +${xs.length - 2}`);
 
-/** 🔥 / comments / listened row under a song in a shared playlist. */
-export function SocialBar({ track, onComments }: { track: Track; onComments: () => void }) {
+/**
+ * 🔥 / comments / listened row under a song in a shared playlist. `ballot` adds
+ * the jam-of-the-week vote (Side A of a weekly playlist); `open` is false once
+ * the next week is out, leaving just the count.
+ */
+export function SocialBar({
+  track,
+  onComments,
+  ballot,
+}: {
+  track: Track;
+  onComments: () => void;
+  ballot?: { open: boolean; onVote: () => void };
+}) {
   const g = useGroup();
   if (!g || !track.social) return null;
   const s = track.social ?? EMPTY_SOCIAL;
   const mine = s.fire.includes(g.me.id);
   const fireNames = names(s.fire);
   const heard = names(s.listened);
+  const votes = s.vote ?? [];
+  const myVote = votes.includes(g.me.id);
   return (
     <div className="social">
       <button
@@ -41,6 +62,19 @@ export function SocialBar({ track, onComments }: { track: Track; onComments: () 
         <Flame filled={mine} />
         {s.fire.length > 0 && <span>{s.fire.length}</span>}
       </button>
+      {ballot && (ballot.open || votes.length > 0) && (
+        <button
+          className={`social-btn vote-btn ${myVote ? 'on' : ''}`}
+          onClick={ballot.onVote}
+          disabled={!ballot.open}
+          aria-pressed={myVote}
+          aria-label={myVote ? 'Take back your jam of the week vote' : 'Vote jam of the week'}
+          title={`Jam of the week votes: ${votes.length ? list(names(votes)) : 'none yet'}`}
+        >
+          <Ballot filled={myVote} />
+          {votes.length > 0 ? <span>{votes.length}</span> : ballot.open ? <span className="vote-word">Vote</span> : null}
+        </button>
+      )}
       <button className="social-btn" onClick={onComments} aria-label={`Comments (${s.comments})`}>
         <Bubble />
         {s.comments > 0 && <span>{s.comments}</span>}
