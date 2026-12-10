@@ -24,7 +24,8 @@ export interface WeeklyConfig {
   autoPublish: boolean;
   /**
    * The curator instructions. Placeholders: {{today}}, {{windowStart}},
-   * {{watchlist}}, {{picks}}, {{maxPerBand}}, {{bandLimits}}, {{newArtists}}, {{already}}.
+   * {{watchlist}}, {{picks}}, {{maxPerBand}}, {{bandLimits}}, {{newArtists}}, {{already}},
+   * {{examples}}, {{taste}} (the last two are appended when missing).
    */
   prompt: string;
   /** Bumped when the default prompt changes, so old saved copies upgrade. */
@@ -430,7 +431,7 @@ export interface AlreadyJam {
   songs: string[];
 }
 
-export function buildPrompt(cfg: WeeklyConfig, already: string[], candidates = '', examples: Example[] = [], at = Date.now()) {
+export function buildPrompt(cfg: WeeklyConfig, already: string[], candidates = '', examples: Example[] = [], at = Date.now(), taste = '') {
   const limits = Object.entries(cfg.bandLimits ?? {})
     .filter(([, n]) => n >= 0)
     .map(([band, n]) => `${band}: at most ${n}`)
@@ -440,6 +441,9 @@ export function buildPrompt(cfg: WeeklyConfig, already: string[], candidates = '
   const cal = examplesText(examples);
   if (cal && !base.includes('{{examples}}')) base = `${base}\n\n{{examples}}`;
   base = base.replaceAll('{{examples}}', cal);
+  // Group taste rides along like the calibration block; a custom prompt can place it with {{taste}}.
+  if (taste && !base.includes('{{taste}}')) base = `${base}\n\n{{taste}}`;
+  base = base.replaceAll('{{taste}}', taste);
   return (
     base
       .replaceAll('{{candidates}}', candidates || '(no candidate list this time; find shows yourself)')
@@ -689,9 +693,10 @@ export async function curate(
   examples: Example[] = [],
   at = Date.now(),
   taped: TapedShow[] = [],
+  taste = '',
 ): Promise<CurateResult> {
   const alreadyText = already.map((a) => `${a.artist}${a.date ? ` ${a.date}` : ''}: ${a.songs.length ? a.songs.join(' > ') : 'the whole show'}`);
-  const { text, tool, ...total } = await callClaude(apiKey, cfg.model, buildPrompt(cfg, alreadyText, candidates, examples, at), baseUrl);
+  const { text, tool, ...total } = await callClaude(apiKey, cfg.model, buildPrompt(cfg, alreadyText, candidates, examples, at, taste), baseUrl);
   const parsed = extractJson(text) as { picks?: unknown[]; considered?: unknown[] };
   const considered: Considered[] = (Array.isArray(parsed.considered) ? parsed.considered : [])
     .filter((c): c is Record<string, unknown> => !!c && typeof c === 'object')
@@ -732,7 +737,7 @@ export interface DiscoveryConfig {
   bands: number;
   songsPerBand: number;
   autoPublish: boolean;
-  /** Placeholders: {{today}}, {{bands}}, {{songs}}, {{scene}}, {{already}}. */
+  /** Placeholders: {{today}}, {{bands}}, {{songs}}, {{scene}}, {{already}}, {{taste}} (appended when missing). */
   prompt: string;
   model: string;
 }
@@ -766,8 +771,9 @@ export const DEFAULT_DISCOVERY: DiscoveryConfig = {
   model: 'claude-sonnet-5-5',
 };
 
-export function buildDiscoveryPrompt(cfg: DiscoveryConfig, scene: string[], already: string[]) {
-  return (cfg.prompt + DISCOVERY_RULES)
+export function buildDiscoveryPrompt(cfg: DiscoveryConfig, scene: string[], already: string[], taste = '') {
+  const base = taste && !cfg.prompt.includes('{{taste}}') ? `${cfg.prompt}\n\n{{taste}}` : cfg.prompt;
+  return (base.replaceAll('{{taste}}', taste) + DISCOVERY_RULES)
     .replaceAll('{{today}}', nyToday())
     .replaceAll('{{bands}}', cfg.bands === 1 ? '1' : `1–${cfg.bands}`)
     .replaceAll('{{songs}}', String(cfg.songsPerBand))
@@ -782,8 +788,9 @@ export async function discover(
   scene: string[],
   already: string[],
   baseUrl = 'https://api.anthropic.com',
+  taste = '',
 ): Promise<CurateResult> {
-  const { text, tool, ...total } = await callClaude(apiKey, cfg.model, buildDiscoveryPrompt(cfg, scene, already), baseUrl);
+  const { text, tool, ...total } = await callClaude(apiKey, cfg.model, buildDiscoveryPrompt(cfg, scene, already, taste), baseUrl);
   const parsed = extractJson(text) as { bands?: Record<string, unknown>[] };
   const seen = new Set(already.map((a) => bandKey(a)));
   const picks: WeeklyPick[] = [];

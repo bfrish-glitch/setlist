@@ -75,6 +75,8 @@ export interface WeeklyRun {
   missed: string[];
   dropped?: { artist: string; date: string | null; highlight: string | null; reason: string }[];
   considered?: { artist: string; date: string | null; decision: 'picked' | 'passed'; reason: string }[];
+  /** Owner only: the group-taste block (from 🔥 reactions) this run's prompt carried. */
+  taste?: string | null;
   candidates?: {
     articles: { title: string; url: string; source: string; date?: string }[];
     shows: { artist: string; date: string; venue?: string }[];
