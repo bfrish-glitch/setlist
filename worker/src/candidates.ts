@@ -121,7 +121,11 @@ async function readJamBaseListing(): Promise<Article[]> {
 
 export const normName = (s: string) => s.toLowerCase().replace(/&/g, 'and').replace(/\bthe\b/g, '').replace(/[^a-z0-9]+/g, '');
 
-/** Shows each watchlist band played in the window, from Relisten's tape catalog. */
+/**
+ * Shows each watchlist band played in the window, from Relisten's tape catalog.
+ * Throws when the lookup told us nothing (no band matched, or every band's request
+ * failed), so the run report shows a failure instead of a quiet week.
+ */
 async function readRelisten(watchlist: string[], days: number): Promise<ShowRow[]> {
   const artists = JSON.parse(await get('https://api.relisten.net/api/v2/artists')) as { name: string; slug: string }[];
   const wanted = watchlist
@@ -129,9 +133,12 @@ async function readRelisten(watchlist: string[], days: number): Promise<ShowRow[
       const k = normName(w);
       return artists.find((a) => normName(a.name) === k) ?? artists.find((a) => normName(a.name).startsWith(k) || k.startsWith(normName(a.name)));
     })
-    .filter((a): a is { name: string; slug: string } => !!a);
+    .filter((a): a is { name: string; slug: string } => !!a)
+    .slice(0, 15);
+  if (!wanted.length) throw new Error(`no watchlist band matched (${artists.length} artists listed)`);
+  const errors: string[] = [];
   const lists = await Promise.all(
-    wanted.slice(0, 15).map(async (a) => {
+    wanted.map(async (a) => {
       try {
         type Row = { display_date: string; venue?: { name?: string; location?: string } | null };
         const body = JSON.parse(await get(`https://api.relisten.net/api/v2/artists/${a.slug}/shows/recently-performed?days=${days + 2}`)) as
@@ -144,13 +151,20 @@ async function readRelisten(watchlist: string[], days: number): Promise<ShowRow[
           date: s.display_date,
           venue: [s.venue?.name, s.venue?.location].filter(Boolean).join(', '),
         }));
-      } catch {
+      } catch (e) {
+        errors.push(e instanceof Error ? e.message : 'failed');
         return [];
       }
     }),
   );
+  if (errors.length === wanted.length) throw new Error(`all ${wanted.length} bands failed (${errors[0]})`);
   return lists.flat().sort((x, y) => (x.date < y.date ? 1 : -1)).slice(0, 60);
 }
+
+export const TAPES_SOURCE = 'Relisten (tapes by band)';
+
+/** True when the tape lookup failed, so an empty SHOWS list says nothing about recordings. */
+export const tapesUnavailable = (c: Candidates) => c.sources.some((s) => s.name === TAPES_SOURCE && !s.ok);
 
 export async function gatherCandidates(watchlist: string[], windowDays: number): Promise<Candidates> {
   const since = new Date(Date.now() - (windowDays + 2) * 864e5).toISOString().slice(0, 10);
@@ -168,7 +182,7 @@ export async function gatherCandidates(watchlist: string[], windowDays: number):
   const [feeds, listing, shows] = await Promise.all([
     Promise.all(FEEDS.map((f) => track(f.name, () => readFeed(f, since)))),
     track('JamBase recaps page', readJamBaseListing),
-    track('Relisten (tapes by band)', () => readRelisten(watchlist, windowDays)),
+    track(TAPES_SOURCE, () => readRelisten(watchlist, windowDays)),
   ]);
   // Same article from a feed and a listing: keep one.
   const seen = new Set<string>();
@@ -189,7 +203,11 @@ export function candidatesText(c: Candidates): string {
   for (const a of c.articles) lines.push(`- ${a.source} | ${a.published ?? '?'} | ${a.title} | ${a.url}`);
   lines.push('');
   lines.push('SHOWS WATCHLIST BANDS PLAYED (from tape archives; artist | date | venue):');
-  if (!c.shows.length) lines.push('(none found)');
+  if (tapesUnavailable(c))
+    lines.push(
+      '(TAPE LIST UNAVAILABLE: the archive lookup failed this morning. A show missing from this list may still have a recording. Use your searches to look for recordings (archive.org, Relisten, nugs/LivePhish, YouTube) of your top candidates, and don\'t pass on a show just because it isn\'t listed here.)',
+    );
+  else if (!c.shows.length) lines.push('(none found; tapes often go up a few days late, so search for a recording before passing on a show)');
   for (const s of c.shows) lines.push(`- ${s.artist} | ${s.date} | ${s.venue}`);
   return lines.join('\n');
 }
