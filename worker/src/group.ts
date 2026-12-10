@@ -10,7 +10,8 @@ import {
   type DiscoveryConfig,
   type WeeklyConfig,
 } from './weekly';
-import { candidatesText, gatherCandidates, normName, type Candidates } from './candidates';
+import { buildTaste, discoveryTasteText, tasteText, type ReactionRow } from './taste';
+import { candidatesText, gatherCandidates, normName, tapesUnavailable, type Candidates } from './candidates';
 import { healthMessage, probeLivePhish, probeNugs, type ProbeResult, type ProbeTokens } from './health';
 import { generateVapid, sendPush, type VapidKeys } from './push';
 
@@ -156,6 +157,7 @@ export class Group extends DurableObject<GroupEnv> {
     if (!cols.includes('candidates')) this.sql.exec('ALTER TABLE runs ADD COLUMN candidates TEXT');
     if (!cols.includes('considered')) this.sql.exec('ALTER TABLE runs ADD COLUMN considered TEXT');
     if (!cols.includes('label')) this.sql.exec('ALTER TABLE runs ADD COLUMN label TEXT');
+    if (!cols.includes('taste')) this.sql.exec('ALTER TABLE runs ADD COLUMN taste TEXT');
     // Side B playlists were once saved as 'normal'; relabel them from their runs.
     this.sql.exec(
       "UPDATE playlists SET kind = 'discovery' WHERE kind = 'normal' AND id IN (SELECT playlist_id FROM runs WHERE kind = 'discovery' AND playlist_id IS NOT NULL)",
@@ -469,6 +471,10 @@ export class Group extends DurableObject<GroupEnv> {
     return kind === 'discovery'
       ? { title: 'Side B: New to Your Radar', body: `${bands.length} new band${bands.length === 1 ? '' : 's'} to check out: ${list}`, tag: 'side-b' }
       : { title: 'This Week is up', body: `${picks.length} jam${picks.length === 1 ? '' : 's'}: ${list}`, tag: 'side-a' };
+  }
+
+  private ownerId() {
+    return this.sql.exec<{ id: string }>("SELECT id FROM members WHERE role = 'owner' ORDER BY rowid LIMIT 1").toArray()[0]?.id ?? null;
   }
 
   private memberCount() {
@@ -870,7 +876,7 @@ export class Group extends DurableObject<GroupEnv> {
     if (this.runningRun()) return; // the alarm handler reschedules when it finishes
     const times = [
       this.requested().length ? Date.now() + 500 : null,
-      this.getMeta('notify_pending') ? Date.now() + 1000 : null,
+      this.getMeta('notify_pending') || this.getMeta('owner_alert_pending') ? Date.now() + 1000 : null,
       this.nextFor('weekly'),
       this.nextFor('discovery'),
       this.getMeta('health_next') ? Math.max(Number(this.getMeta('health_next')), Date.now() + 1000) : null,
@@ -910,7 +916,7 @@ export class Group extends DurableObject<GroupEnv> {
       missed: r.missed ? JSON.parse(r.missed) : [],
       dropped: r.dropped ? JSON.parse(r.dropped) : [],
       considered: r.considered ? JSON.parse(r.considered) : [],
-      ...(full ? { raw: r.raw, candidates: r.candidates ? JSON.parse(r.candidates) : null } : {}),
+      ...(full ? { raw: r.raw, candidates: r.candidates ? JSON.parse(r.candidates) : null, taste: r.taste ?? null } : {}),
     };
   }
 
@@ -932,6 +938,18 @@ export class Group extends DurableObject<GroupEnv> {
       runs,
       ...(owner ? { examples: this.examples() } : {}),
     };
+  }
+
+  /** Every 🔥 and listen on a shared playlist song, for the group-taste block. */
+  private reactionRows(): ReactionRow[] {
+    return this.sql
+      .exec<{ item_id: string; member_id: string; kind: string; created_at: number; pkind: string; track: string }>(
+        `SELECT r.item_id, r.member_id, r.kind, r.created_at, p.kind AS pkind, i.track
+           FROM reactions r JOIN items i ON i.id = r.item_id JOIN playlists p ON p.id = i.playlist_id
+          WHERE r.kind IN ('fire', 'listened')`,
+      )
+      .toArray()
+      .map((r) => ({ itemId: r.item_id, memberId: r.member_id, kind: r.kind, createdAt: r.created_at, playlistKind: r.pkind, track: r.track }));
   }
 
   /** Shows the owner said a run missed. They calibrate future prompts. */
@@ -1033,9 +1051,12 @@ export class Group extends DurableObject<GroupEnv> {
   async alarm() {
     this.migrate();
     const pending = this.getMeta('notify_pending');
-    if (pending) {
-      this.sql.exec("DELETE FROM meta WHERE key = 'notify_pending'");
-      await this.notify(JSON.parse(pending)).catch(() => 0);
+    const alert = this.getMeta('owner_alert_pending');
+    if (pending || alert) {
+      this.sql.exec("DELETE FROM meta WHERE key IN ('notify_pending', 'owner_alert_pending')");
+      if (pending) await this.notify(JSON.parse(pending)).catch(() => 0);
+      const owner = alert ? this.ownerId() : null;
+      if (alert && owner) await this.notify(JSON.parse(alert), { only: owner }).catch(() => 0);
       await this.schedule();
       return;
     }
@@ -1094,11 +1115,11 @@ export class Group extends DurableObject<GroupEnv> {
     }
     this.setMeta('health_tokens', JSON.stringify({ nugs: nugs.tokens, livephish: lp.tokens }));
     this.setMeta('health_results', JSON.stringify({ nugs: nugs.result, livephish: lp.result }));
-    const owner = this.sql.exec<{ id: string }>("SELECT id FROM members WHERE role = 'owner' LIMIT 1").toArray()[0];
+    const owner = this.ownerId();
     if (!owner) return;
     for (const r of [nugs.result, lp.result]) {
       const m = healthMessage(prev[r.service] ?? null, r);
-      if (m) await this.notify({ ...m, tag: `health-${r.service}` }, { only: owner.id }).catch(() => 0);
+      if (m) await this.notify({ ...m, tag: `health-${r.service}` }, { only: owner }).catch(() => 0);
     }
   }
 
@@ -1141,7 +1162,10 @@ export class Group extends DurableObject<GroupEnv> {
           const row = this.sql.exec<{ candidates: string | null }>('SELECT candidates FROM runs WHERE id = ?', ref.fromRun).toArray()[0];
           taped = row?.candidates ? (JSON.parse(row.candidates) as Candidates).shows.map((x) => ({ artist: x.artist, date: x.date })) : [];
         }
-        const t = await curate(this.env.ANTHROPIC_API_KEY!, cfg, [], base, ref.candidates, examples, ref.today, taped);
+        // Today's taste, minus fires on that week's own shows (those would be the answers).
+        const taste = tasteText(buildTaste(this.reactionRows(), Date.now(), (d) => !!d && d >= start && d <= end));
+        if (taste) this.sql.exec('UPDATE runs SET taste = ? WHERE id = ?', taste, id);
+        const t = await curate(this.env.ANTHROPIC_API_KEY!, cfg, [], base, ref.candidates, examples, ref.today, taped, taste);
         this.sql.exec(
           "UPDATE runs SET status = 'ready', finished_at = ?, picks = ?, dropped = ?, considered = ?, raw = ?, searches = ?, input_tokens = ?, output_tokens = ? WHERE id = ?",
           now(),
@@ -1156,9 +1180,12 @@ export class Group extends DurableObject<GroupEnv> {
         );
         return;
       }
+      const groupTaste = buildTaste(this.reactionRows());
+      const taste = kind === 'discovery' ? discoveryTasteText(groupTaste) : tasteText(groupTaste);
+      if (taste) this.sql.exec('UPDATE runs SET taste = ? WHERE id = ?', taste, id);
       const res =
         kind === 'discovery'
-          ? await discover(this.env.ANTHROPIC_API_KEY!, this.discoveryConfig(), this.config().watchlist, [...new Set(past.map((p) => p.artist))], base)
+          ? await discover(this.env.ANTHROPIC_API_KEY!, this.discoveryConfig(), this.config().watchlist, [...new Set(past.map((p) => p.artist))], base, taste)
           : await curate(
               this.env.ANTHROPIC_API_KEY!,
               this.config(),
@@ -1177,6 +1204,7 @@ export class Group extends DurableObject<GroupEnv> {
               this.examples().slice(0, 12),
               Date.now(),
               cands?.shows.map((x) => ({ artist: x.artist, date: x.date })) ?? [],
+              taste,
             );
       if (res.considered) this.sql.exec('UPDATE runs SET considered = ? WHERE id = ?', JSON.stringify(res.considered), id);
       this.sql.exec(
@@ -1196,6 +1224,15 @@ export class Group extends DurableObject<GroupEnv> {
       if (trigger === 'weekly' && this.cfgFor(kind).autoPublish && res.picks.length) {
         this.setMeta('notify_pending', JSON.stringify(this.runMessage(kind, res.picks)));
         await this.ctx.storage.setAlarm(Date.now() + 2000);
+      }
+      // A scheduled Side A run that came back under half its target: tell the owner why, so a
+      // broken source doesn't pass for a quiet week.
+      if (trigger === 'weekly' && kind === 'weekly') {
+        const thin = thinRunAlert(res.picks, this.config().picks, cands);
+        if (thin) {
+          this.setMeta('owner_alert_pending', JSON.stringify(thin));
+          await this.ctx.storage.setAlarm(Date.now() + 2000);
+        }
       }
     } catch (e) {
       this.sql.exec(
@@ -1250,4 +1287,22 @@ export class Group extends DurableObject<GroupEnv> {
       await this.notify(this.runMessage(kind, r.picks ? JSON.parse(r.picks) : []), { except: me.id }).catch(() => 0);
     return { ok: true };
   }
+}
+
+/** Owner push for a Side A run under half its target, naming any candidate source that failed. */
+export function thinRunAlert(picks: { kind: string; backup?: boolean }[], target: number, cands: Candidates | null) {
+  const mains = picks.filter((p) => !p.backup && p.kind !== 'history').length;
+  if (mains >= Math.ceil(target / 2)) return null;
+  const failed = cands ? cands.sources.filter((s) => !s.ok).map((s) => s.name) : ['the whole candidate list'];
+  const why = tapesUnavailable(cands ?? { articles: [], shows: [], sources: [] })
+    ? 'The tape list (Relisten) failed, so it couldn’t confirm recordings.'
+    : failed.length
+      ? `Sources down: ${failed.join(', ')}.`
+      : 'All sources answered, so it may just be a quiet week.';
+  return {
+    title: 'Side A came back thin',
+    body: `${mains} of ${target} picks. ${why} Check the run in Friends › Side A.`,
+    tag: 'side-a-thin',
+    url: '/setlist/',
+  };
 }
