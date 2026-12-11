@@ -1,0 +1,40 @@
+name: CI
+
+# Runs on every pull request (and can be started by hand). Deploys still
+# happen only from main, in deploy.yml and worker.yml.
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            worker/package-lock.json
+      - run: npm ci
+      - run: npm ci
+        working-directory: worker
+      - name: Type-check app
+        run: npm run typecheck
+      - name: Type-check worker
+        run: npm run typecheck:worker
+      - name: Unit tests
+        run: npm test
+      - name: Build
+        run: npm run build
+        env:
+          BASE_PATH: /${{ github.event.repository.name }}/
