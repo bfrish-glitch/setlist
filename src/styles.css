@@ -216,6 +216,12 @@ body.yt-on main { padding-bottom: calc(var(--tabs-h) + 96px + min(calc(100vw - 2
 .fix-row { display: flex; gap: 8px; }
 .fix-row input { flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; outline: none; }
 
+/* mood mix */
+.mood-mix .sub { color: var(--muted); font-size: 13px; }
+.mood-head { display: flex; flex-direction: column; gap: 2px; }
+.mood-runs { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+.mood-run { display: flex; align-items: center; gap: 10px; }
+
 /* weekly picks */
 .weekly-form { display: flex; flex-direction: column; gap: 10px; }
 .weekly-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }

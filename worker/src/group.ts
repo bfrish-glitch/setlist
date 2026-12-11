@@ -14,6 +14,7 @@ import { buildTaste, discoveryTasteText, tasteText, type ReactionRow } from './t
 import { candidatesText, gatherCandidates, normName, tapesUnavailable, type Candidates } from './candidates';
 import { healthMessage, probeLivePhish, probeNugs, type ProbeResult, type ProbeTokens } from './health';
 import { generateVapid, sendPush, type VapidKeys } from './push';
+import { DEFAULT_MOOD, cleanMood, moodMix, moodTasteText, type MoodConfig } from './mood';
 
 /** Codes people type: no 0/O or 1/I mixups, case and dashes don't matter. */
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -25,7 +26,7 @@ const JOIN_WORDS = ['JAM', 'TAPE', 'SET', 'GROOVE', 'ENCORE', 'SEGUE'];
 const newJoinCode = () =>
   `${JOIN_WORDS[crypto.getRandomValues(new Uint8Array(1))[0] % JOIN_WORDS.length]}-${String(1000 + (crypto.getRandomValues(new Uint16Array(1))[0] % 9000))}`;
 
-type RunKind = 'weekly' | 'discovery' | 'test';
+type RunKind = 'weekly' | 'discovery' | 'test' | 'mood';
 
 export interface GroupEnv {
   ANTHROPIC_API_KEY?: string;
@@ -158,6 +159,7 @@ export class Group extends DurableObject<GroupEnv> {
     if (!cols.includes('considered')) this.sql.exec('ALTER TABLE runs ADD COLUMN considered TEXT');
     if (!cols.includes('label')) this.sql.exec('ALTER TABLE runs ADD COLUMN label TEXT');
     if (!cols.includes('taste')) this.sql.exec('ALTER TABLE runs ADD COLUMN taste TEXT');
+    if (!cols.includes('title')) this.sql.exec('ALTER TABLE runs ADD COLUMN title TEXT');
     // Side B playlists were once saved as 'normal'; relabel them from their runs.
     this.sql.exec(
       "UPDATE playlists SET kind = 'discovery' WHERE kind = 'normal' AND id IN (SELECT playlist_id FROM runs WHERE kind = 'discovery' AND playlist_id IS NOT NULL)",
@@ -318,6 +320,12 @@ export class Group extends DurableObject<GroupEnv> {
         this.sql.exec('DELETE FROM feedback WHERE id = ?', String(body.id ?? ''));
         return { ok: true };
       }
+    }
+    if (method === 'GET' && path === '/mood') return this.moodInfo(me);
+    if (method === 'POST' && path === '/mood/run') return this.requestMood(me, body);
+    if (method === 'POST' && path === '/mood/config') {
+      if (me.role !== 'owner') throw new ApiError(403, 'Only the group owner can change mood mix limits');
+      return this.saveMoodConfig(me, body);
     }
     if (method === 'GET' && path === '/weekly/pending') return this.pendingRun(me);
     if (method === 'POST' && path === '/weekly/claim') return this.claimRun(me, String(body.id));
@@ -719,7 +727,7 @@ export class Group extends DurableObject<GroupEnv> {
       id,
       cleanName(body.name ?? 'Untitled', 80),
       me.id,
-      body.kind === 'weekly' || body.kind === 'discovery' ? body.kind : 'normal',
+      body.kind === 'weekly' || body.kind === 'discovery' || body.kind === 'mood' ? body.kind : 'normal',
       typeof body.week === 'string' ? body.week.slice(0, 10) : null,
       typeof body.note === 'string' ? body.note.slice(0, 500) : null,
       Number(body.createdAt) || now(),
@@ -876,7 +884,8 @@ export class Group extends DurableObject<GroupEnv> {
     if (this.runningRun()) return; // the alarm handler reschedules when it finishes
     const times = [
       this.requested().length ? Date.now() + 500 : null,
-      this.getMeta('notify_pending') || this.getMeta('owner_alert_pending') ? Date.now() + 1000 : null,
+      this.getMeta('notify_pending') || this.getMeta('owner_alert_pending') || this.getMeta('mood_notify_pending') ? Date.now() + 1000 : null,
+      this.queuedMood() ? Date.now() + 500 : null,
       this.nextFor('weekly'),
       this.nextFor('discovery'),
       this.getMeta('health_next') ? Math.max(Number(this.getMeta('health_next')), Date.now() + 1000) : null,
@@ -926,7 +935,7 @@ export class Group extends DurableObject<GroupEnv> {
     const disc = this.discoveryConfig();
     const owner = me.role === 'owner';
     const runs = this.sql
-      .exec<Record<string, any>>("SELECT * FROM runs WHERE kind != 'test' ORDER BY started_at DESC LIMIT 10")
+      .exec<Record<string, any>>("SELECT * FROM runs WHERE kind IN ('weekly', 'discovery') ORDER BY started_at DESC LIMIT 10")
       .toArray()
       .map((r) => this.runRow(r, owner));
     return {
@@ -1052,11 +1061,16 @@ export class Group extends DurableObject<GroupEnv> {
     this.migrate();
     const pending = this.getMeta('notify_pending');
     const alert = this.getMeta('owner_alert_pending');
-    if (pending || alert) {
-      this.sql.exec("DELETE FROM meta WHERE key IN ('notify_pending', 'owner_alert_pending')");
+    const moodNote = this.getMeta('mood_notify_pending');
+    if (pending || alert || moodNote) {
+      this.sql.exec("DELETE FROM meta WHERE key IN ('notify_pending', 'owner_alert_pending', 'mood_notify_pending')");
       if (pending) await this.notify(JSON.parse(pending)).catch(() => 0);
       const owner = alert ? this.ownerId() : null;
       if (alert && owner) await this.notify(JSON.parse(alert), { only: owner }).catch(() => 0);
+      if (moodNote) {
+        const { only, ...msg } = JSON.parse(moodNote) as { only: string; title: string; body: string; tag: string };
+        await this.notify(msg, { only }).catch(() => 0);
+      }
       await this.schedule();
       return;
     }
@@ -1068,11 +1082,15 @@ export class Group extends DurableObject<GroupEnv> {
       const t = this.nextFor(k, Date.now() - 10 * 60000);
       if (t != null && t <= Date.now() + 60000) due.add(k);
     }
-    if (this.env.ANTHROPIC_API_KEY && !this.runningRun() && due.size) {
+    // One job per alarm (each alarm has its own outbound-request budget): weekly runs first,
+    // then a queued mood mix, then the daily health probe. Whatever waits stays due for the next alarm.
+    const canRun = !!this.env.ANTHROPIC_API_KEY && !this.runningRun();
+    const mood = canRun && !due.size ? this.queuedMood() : null;
+    if (canRun && due.size) {
       for (const k of due) await this.runOne(k, manual.includes(k) ? 'manual' : 'weekly');
+    } else if (mood) {
+      await this.runMood(mood.id);
     } else if (Number(this.getMeta('health_next') ?? Infinity) <= Date.now() + 60000) {
-      // Its own alarm, never alongside a weekly run: each alarm has a limited outbound-request budget.
-      // A weekly run that's due goes first; the probe stays due and runs on the next alarm.
       await this.runHealth();
     }
     await this.schedule();
@@ -1233,6 +1251,141 @@ export class Group extends DurableObject<GroupEnv> {
           this.setMeta('owner_alert_pending', JSON.stringify(thin));
           await this.ctx.storage.setAlarm(Date.now() + 2000);
         }
+      }
+    } catch (e) {
+      this.sql.exec(
+        "UPDATE runs SET status = 'error', finished_at = ?, error = ? WHERE id = ?",
+        now(),
+        e instanceof Error ? e.message.slice(0, 500) : 'Run failed',
+        id,
+      );
+    }
+  }
+
+  /* ---- mood mixes: anyone types a brief, gets a one-off playlist ---- */
+
+  private moodConfig(): MoodConfig {
+    const raw = this.getMeta('mood_config');
+    try {
+      return raw ? { ...DEFAULT_MOOD, ...JSON.parse(raw) } : DEFAULT_MOOD;
+    } catch {
+      return DEFAULT_MOOD;
+    }
+  }
+
+  private queuedMood() {
+    return this.sql.exec<{ id: string }>("SELECT id FROM runs WHERE kind = 'mood' AND status = 'queued' ORDER BY started_at LIMIT 1").toArray()[0];
+  }
+
+  /** Mood runs used: this person today and the whole group this month (New York time). */
+  private moodUsage(me: Member, at = now()) {
+    const ny = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
+    const today = ny.format(new Date(at));
+    // Every mix counts, failed ones too (most failures still cost a Claude call). Bucketed in New York time.
+    const rows = this.sql
+      .exec<{ started_at: number; claimed_by: string | null; status: string }>(
+        "SELECT started_at, claimed_by, status FROM runs WHERE kind = 'mood' AND started_at > ?",
+        at - 32 * 864e5,
+      )
+      .toArray();
+    const mine = rows.filter((r) => r.claimed_by === me.id && ny.format(new Date(r.started_at)) === today).length;
+    const month = rows.filter((r) => ny.format(new Date(r.started_at)).slice(0, 7) === today.slice(0, 7)).length;
+    // A run stuck for 20+ minutes is dead, like runningRun().
+    const queued = rows.filter((r) => (r.status === 'queued' || r.status === 'running') && at - r.started_at < 20 * 60000).length;
+    return { mine, month, queued };
+  }
+
+  /** Why this person can't start a mix right now, or null. */
+  private moodBlock(me: Member, cfg = this.moodConfig()) {
+    if (!this.env.ANTHROPIC_API_KEY) return 'No Anthropic API key on the server yet';
+    const owner = me.role === 'owner';
+    if (!owner && !cfg.members) return 'Mood mixes are owner-only right now';
+    const u = this.moodUsage(me);
+    if (cfg.perMonth > 0 && u.month >= cfg.perMonth) return `The group used all ${cfg.perMonth} mood mixes this month`;
+    if (!owner && u.mine >= cfg.perDay) return `That’s your ${cfg.perDay} for today. More tomorrow.`;
+    if (u.queued >= 3) return 'A few mixes are already cooking. Try again in a few minutes.';
+    return null;
+  }
+
+  private moodInfo(me: Member) {
+    const cfg = this.moodConfig();
+    const names = this.memberNames();
+    const runs = this.sql
+      .exec<Record<string, any>>("SELECT * FROM runs WHERE kind = 'mood' ORDER BY started_at DESC LIMIT 12")
+      .toArray()
+      .map((r) => ({
+        ...this.runRow(r, me.role === 'owner'),
+        mood: r.label ?? '',
+        title: r.title ?? null,
+        by: names.get(r.claimed_by) ?? 'someone',
+        mine: r.claimed_by === me.id,
+      }));
+    return { config: cfg, usage: this.moodUsage(me), blocked: this.moodBlock(me, cfg), isOwner: me.role === 'owner', runs };
+  }
+
+  private async requestMood(me: Member, body: Record<string, unknown>) {
+    const mood = cleanMood(body.mood);
+    if (mood.length < 3) throw new ApiError(400, 'Tell it what you’re in the mood for');
+    const blocked = this.moodBlock(me);
+    if (blocked) throw new ApiError(429, blocked);
+    // The requester's own phone builds the playlist, so the run is claimed by them from the start.
+    this.sql.exec(
+      "INSERT INTO runs (id, kind, trigger, status, started_at, label, claimed_by, claimed_at) VALUES (?, 'mood', 'mood', 'queued', ?, ?, ?, ?)",
+      rid(8),
+      now(),
+      mood,
+      me.id,
+      now(),
+    );
+    await this.schedule();
+    return this.moodInfo(me);
+  }
+
+  private saveMoodConfig(me: Member, body: Record<string, unknown>) {
+    const cur = this.moodConfig();
+    const num = (v: unknown, lo: number, hi: number, d: number) => {
+      const n = Number(v);
+      return v === undefined || !Number.isFinite(n) ? d : Math.min(hi, Math.max(lo, Math.round(n)));
+    };
+    const next: MoodConfig = {
+      ...cur,
+      members: body.members === undefined ? cur.members : !!body.members,
+      perDay: num(body.perDay, 0, 10, cur.perDay),
+      perMonth: num(body.perMonth, 0, 200, cur.perMonth),
+      picks: num(body.picks, 3, 12, cur.picks),
+      model: typeof body.model === 'string' && /^claude-[\w.-]+$/.test(body.model) ? body.model : cur.model,
+    };
+    this.setMeta('mood_config', JSON.stringify(next));
+    return this.moodInfo(me);
+  }
+
+  private async runMood(id: string) {
+    const r = this.sql.exec<Record<string, any>>("SELECT * FROM runs WHERE id = ? AND status = 'queued'", id).toArray()[0];
+    if (!r) return;
+    this.sql.exec("UPDATE runs SET status = 'running' WHERE id = ?", id);
+    try {
+      const taste = moodTasteText(buildTaste(this.reactionRows()));
+      if (taste) this.sql.exec('UPDATE runs SET taste = ? WHERE id = ?', taste, id);
+      const res = await moodMix(this.env.ANTHROPIC_API_KEY!, this.moodConfig(), r.label, this.config().watchlist, this.env.ANTHROPIC_BASE_URL || undefined, taste);
+      this.sql.exec(
+        "UPDATE runs SET status = 'ready', finished_at = ?, picks = ?, dropped = ?, raw = ?, title = ?, searches = ?, input_tokens = ?, output_tokens = ? WHERE id = ?",
+        now(),
+        JSON.stringify(res.picks),
+        JSON.stringify(res.dropped),
+        res.raw,
+        res.title,
+        res.searches,
+        res.inputTokens,
+        res.outputTokens,
+        id,
+      );
+      // Ping the person who asked; their phone builds the playlist when they open the app.
+      if (r.claimed_by && res.picks.length) {
+        this.setMeta(
+          'mood_notify_pending',
+          JSON.stringify({ only: r.claimed_by, title: `${res.title} is ready`, body: `${res.picks.length} jams for “${r.label}”. Open Setlist to play it.`, tag: `mood-${id}` }),
+        );
+        await this.ctx.storage.setAlarm(Date.now() + 2000);
       }
     } catch (e) {
       this.sql.exec(
