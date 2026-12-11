@@ -14,7 +14,7 @@ const MIN_LISTENS = 1.5;
 export interface ReactionRow {
   itemId: string;
   memberId: string;
-  kind: string; // 'fire' | 'listened'
+  kind: string; // 'fire' | 'listened' | 'vote' (jam of the week)
   createdAt: number;
   /** The playlist's kind: 'weekly' (Side A), 'discovery' (Side B) or 'normal'. */
   playlistKind: string;
@@ -28,6 +28,8 @@ export interface TasteJam {
   song: string;
   people: number;
   weight: number;
+  /** Jam-of-the-week votes it got. */
+  votes: number;
 }
 
 export interface TasteBand {
@@ -90,8 +92,9 @@ export function buildTaste(
 
   // One entry per (item, member): a fire implies they heard it.
   interface Heard {
-    fired: number; // weight of the fire, 0 if none
+    fired: number; // weight of the fire (or vote), 0 if none
     heard: number; // weight of the listen (or of the fire)
+    voted: number; // weight of a jam-of-the-week vote, 0 if none
   }
   const items = new Map<string, { parsed: Parsed; side: 'a' | 'b'; members: Map<string, Heard> }>();
   for (const r of rows) {
@@ -105,8 +108,10 @@ export function buildTaste(
       it = { parsed, side: r.playlistKind === 'discovery' ? 'b' : 'a', members: new Map() };
       items.set(r.itemId, it);
     }
-    const h = it.members.get(r.memberId) ?? { fired: 0, heard: 0 };
-    if (r.kind === 'fire') h.fired = Math.max(h.fired, w);
+    const h = it.members.get(r.memberId) ?? { fired: 0, heard: 0, voted: 0 };
+    // A vote is a fire and then some: it was their one pick of the week.
+    if (r.kind === 'fire' || r.kind === 'vote') h.fired = Math.max(h.fired, w);
+    if (r.kind === 'vote') h.voted = Math.max(h.voted, w);
     h.heard = Math.max(h.heard, w);
     it.members.set(r.memberId, h);
   }
@@ -119,10 +124,14 @@ export function buildTaste(
     const { artist, title, date } = it.parsed;
     let fires = 0;
     let listens = 0;
+    let votes = 0;
+    let voters = 0;
     const firedBy: string[] = [];
     for (const [m, h] of it.members) {
       fires += h.fired;
       listens += h.heard;
+      votes += h.voted;
+      if (h.voted) voters++;
       if (h.fired) firedBy.push(m);
     }
     const bandMap = it.side === 'b' ? sideB : bands;
@@ -133,9 +142,11 @@ export function buildTaste(
     bandMap.set(bk, b);
     if (it.side === 'a' && firedBy.length) {
       const jk = `${bk}|${date ?? ''}|${norm(title)}`;
-      const j = jams.get(jk) ?? { artist, date, song: title, people: 0, weight: 0, who: new Set<string>() };
+      const j = jams.get(jk) ?? { artist, date, song: title, people: 0, weight: 0, votes: 0, who: new Set<string>() };
       for (const m of firedBy) j.who.add(m);
-      j.weight += fires;
+      // Votes count double for ranking jams (not for band fire rates, which stay fires per listen).
+      j.weight += fires + votes;
+      j.votes += voters;
       j.people = j.who.size;
       jams.set(jk, j);
     }
@@ -171,13 +182,15 @@ const label = (b: TasteBand) => (b.rate >= 0.5 ? 'hot' : b.rate >= 0.2 ? 'warm' 
 export function tasteText(t: Taste): string {
   if (!t.jams.length && !t.bands.length) return '';
   const lines = [
-    `GROUP TASTE, from the group's 🔥 reactions on earlier picks (recent weeks count most). Use it only to break ties between shows of similar strength and to choose which jam to highlight from a show. It never overrides the scoring, the window, the listen rule or the band limits, and never pick a weak show just because the band is popular here.`,
+    `GROUP TASTE, from the group's 🔥 reactions and jam-of-the-week votes on earlier picks (recent weeks count most). Use it only to break ties between shows of similar strength and to choose which jam to highlight from a show. It never overrides the scoring, the window, the listen rule or the band limits, and never pick a weak show just because the band is popular here.`,
   ];
   if (t.jams.length) {
     lines.push('Jams the group fired most (notice what they share: length, type of jam, era, song):');
     for (const j of t.jams)
       lines.push(
-        `- ${j.artist}${j.date ? ` ${j.date}` : ''}: ${j.song} (${j.people} ${j.people === 1 ? 'person' : 'people'})`,
+        `- ${j.artist}${j.date ? ` ${j.date}` : ''}: ${j.song} (${j.people} ${j.people === 1 ? 'person' : 'people'}${
+          j.votes ? `, ${j.votes} jam-of-the-week vote${j.votes === 1 ? '' : 's'}` : ''
+        })`,
       );
   }
   if (t.bands.length) {

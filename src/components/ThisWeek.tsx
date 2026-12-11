@@ -10,6 +10,7 @@ import { MissedSheet } from './Missed';
 import { SetupCard } from './SetupCard';
 import { SwapSheet } from './SwapSheet';
 import { favorites } from '../social/favorites';
+import { castVote, names, tally } from '../social/social';
 import { AddToPlaylist } from './AddToPlaylist';
 import { hasFullShow, playFullShow } from '../player/fullShow';
 
@@ -109,6 +110,11 @@ export function ThisWeek({ onGoServices, onOpenQueue }: { onGoServices: () => vo
   const isHistory = (t: Track) => !!t.history || /^This Week in History ·/.test(t.note ?? '');
   const sideA = week.tracks.filter((t) => !isHistory(t));
   const history = week.tracks.filter(isHistory);
+  // Jam of the week: one vote each per ticket (a segue run is one jam), open until next week drops.
+  const ballotOpen = isLatest && !!g;
+  const ballot = sideA.length && week.tracks.some((t) => t.social) ? ballotOf(sideA) : [];
+  const vote = (t: Track) =>
+    void castVote(t, ballot).catch((e: unknown) => toast(e instanceof Error ? e.message : 'Couldn’t save your vote'));
 
   // Tabs: one list at a time, each badged with what you haven't played yet.
   const heard = (t: Track) => !!g && (t.social?.listened ?? []).includes(g.me.id);
@@ -186,7 +192,18 @@ export function ThisWeek({ onGoServices, onOpenQueue }: { onGoServices: () => vo
             Play side A
           </button>
 
+          {ballot.length > 1 && (
+            <JamOfWeek
+              ballot={ballot}
+              sideA={sideA}
+              open={ballotOpen}
+              members={g?.members.length ?? 0}
+              onPlay={(t) => player.playQueue(sideA, sideA.indexOf(t))}
+            />
+          )}
+
           <StubList
+            ballot={ballot.length > 1 ? { open: ballotOpen, onVote: vote, tracks: ballot } : undefined}
             onToast={toast}
             onFullShow={fullShow}
             tracks={sideA}
@@ -349,6 +366,7 @@ export function ThisWeek({ onGoServices, onOpenQueue }: { onGoServices: () => vo
                   <span className="track-text">
                     <span className="title">{w.id === weeks[0].id ? `This week · ${w.name}` : w.name}</span>
                     <span className="sub">
+                      {winnerLine(w, w.id === weeks[0].id)}
                       {w.tracks.length} song{w.tracks.length === 1 ? '' : 's'} ·{' '}
                       {w.tracks
                         .map((t) => t.artist)
@@ -363,6 +381,80 @@ export function ThisWeek({ onGoServices, onOpenQueue }: { onGoServices: () => vo
         </div>
       )}
     </>
+  );
+}
+
+/** Side A’s tickets, by their first song: that's the one a vote lands on. */
+function ballotOf(sideA: Track[]) {
+  return groupRuns(sideA).map((tk) => tk.tracks[0]);
+}
+
+/** Every song on a ticket, from its first one, so "Dark Star > St. Stephen" reads whole. */
+function ticketTitle(first: Track, sideA: Track[]) {
+  const tk = groupRuns(sideA).find((x) => x.tracks[0].key === first.key);
+  return tk && tk.tracks.length > 1 ? tk.tracks.map((x) => x.title).join(' > ') : first.title;
+}
+
+/** "🏆 Dark Star · " for a past week whose vote is settled, nothing otherwise. */
+function winnerLine(w: Playlist, open: boolean) {
+  if (open) return null;
+  const sideA = w.tracks.filter((t) => !t.history && !/^This Week in History ·/.test(t.note ?? ''));
+  const { leaders } = tally(ballotOf(sideA));
+  if (!leaders.length) return null;
+  return `🏆 ${leaders.map((t) => ticketTitle(t, sideA)).join(' / ')} · `;
+}
+
+/**
+ * The pinned card above Side A: while voting is open it shows who's leading
+ * (or how to vote); once the next week is out it shows the winner.
+ */
+function JamOfWeek(props: {
+  ballot: Track[];
+  sideA: Track[];
+  open: boolean;
+  members: number;
+  onPlay: (t: Track) => void;
+}) {
+  const { ballot, sideA, open, members, onPlay } = props;
+  const { top, leaders, voters } = tally(ballot);
+  if (!open && !leaders.length) return null;
+  const turnout = `${voters}${members ? ` of ${members}` : ''} voted`;
+  if (!leaders.length)
+    return (
+      <div className="jotw empty">
+        <span className="jotw-label">Jam of the week</span>
+        <span className="jotw-hint">
+          Tap the ballot under your favorite jam. One vote each; it closes when next week drops.
+        </span>
+      </div>
+    );
+  const label = open
+    ? leaders.length > 1
+      ? 'Jam of the week · tied'
+      : 'Jam of the week · leading'
+    : 'Jam of the week';
+  const first = leaders[0];
+  return (
+    <button
+      className={`jotw ${open ? '' : 'won'}`}
+      onClick={() => onPlay(first)}
+      aria-label={`Play ${ticketTitle(first, sideA)}`}
+    >
+      <span className="jotw-trophy" aria-hidden="true">
+        {open ? '🗳️' : '🏆'}
+      </span>
+      <span className="jotw-main">
+        <span className="jotw-label">{label}</span>
+        <span className="jotw-title">{leaders.map((t) => ticketTitle(t, sideA)).join(' / ')}</span>
+        <span className="jotw-sub">
+          {leaders.length > 1 ? [...new Set(leaders.map((t) => t.artist))].join(' / ') : first.artist} · {top} vote
+          {top === 1 ? '' : 's'} · {turnout}
+        </span>
+        {leaders.length === 1 && (
+          <span className="jotw-who">Picked by {names(first.social?.vote ?? []).join(', ')}</span>
+        )}
+      </span>
+    </button>
   );
 }
 
@@ -406,8 +498,11 @@ function StubList(props: {
   offset?: number;
   onToast: (msg: string) => void;
   onFullShow: (t: Track) => void;
+  /** Side A only: the jam-of-the-week ballot (first song of each ticket). */
+  ballot?: { open: boolean; onVote: (t: Track) => void; tracks: Track[] };
 }) {
-  const { tracks, nowKey, playing, onComments, onSwap, onToast, onFullShow } = props;
+  const { tracks, nowKey, playing, onComments, onSwap, onToast, onFullShow, ballot } = props;
+  const leaders = ballot ? tally(ballot.tracks).leaders : [];
   const offset = props.offset ?? 0;
   const tickets = groupRuns(tracks);
   const [openKey, setOpenKey] = useState<string | null>(null);
@@ -478,6 +573,15 @@ function StubList(props: {
                   {on && playing ? '♪' : n + 1}
                 </span>
                 <span className="stub-main" style={{ borderRightColor: c.dash }}>
+                  {leaders.some((l) => l.key === t.key) && (
+                    <span className="stub-tag jotw-tag" style={{ color: c.ink, borderColor: c.ink }}>
+                      {ballot?.open
+                        ? leaders.length > 1
+                          ? 'Tied for jam of the week'
+                          : 'Leading the vote'
+                        : '🏆 Jam of the week'}
+                    </span>
+                  )}
                   {t.backup && (
                     <span
                       className="stub-tag"
@@ -506,7 +610,11 @@ function StubList(props: {
               </button>
             </Swipe>
             <div className="stub-actions">
-              <SocialBar track={t} onComments={() => onComments(t.key)} />
+              <SocialBar
+                track={t}
+                onComments={() => onComments(t.key)}
+                ballot={ballot ? { open: ballot.open, onVote: () => ballot.onVote(t) } : undefined}
+              />
             </div>
           </div>
         );
