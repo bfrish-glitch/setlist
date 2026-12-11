@@ -481,7 +481,7 @@ const TOOL_TIERS = [
 ];
 
 /** Normalize band names so "King Gizzard & The Lizard Wizard" and "king gizzard and the lizard wizard" match. */
-const bandKey = (s: string) => s.toLowerCase().replace(/&/g, 'and').replace(/\bthe\b/g, '').replace(/[^a-z0-9]+/g, '');
+export const bandKey = (s: string) => s.toLowerCase().replace(/&/g, 'and').replace(/\bthe\b/g, '').replace(/[^a-z0-9]+/g, '');
 
 /** Hard limits the prompt asked for, enforced in code too: window, per-band caps, total. */
 export interface Dropped {
@@ -620,7 +620,7 @@ export function enforce(
 }
 
 /** One research call: Claude + web search/fetch, continuing "pause_turn" until done. */
-async function callClaude(apiKey: string, model: string, prompt: string, baseUrl: string) {
+export async function callClaude(apiKey: string, model: string, prompt: string, baseUrl: string, budget = { searches: 8, fetches: 8 }) {
   const messages: { role: 'user' | 'assistant'; content: unknown }[] = [{ role: 'user', content: prompt }];
   const total = { searches: 0, inputTokens: 0, outputTokens: 0 };
   let text = '';
@@ -635,8 +635,8 @@ async function callClaude(apiKey: string, model: string, prompt: string, baseUrl
           max_tokens: 8000,
           messages,
           tools: [
-            { type: TOOL_TIERS[tier].search, name: 'web_search', max_uses: 8, blocked_domains: BLOCKED },
-            { type: TOOL_TIERS[tier].fetch, name: 'web_fetch', max_uses: 8, max_content_tokens: 8000 },
+            { type: TOOL_TIERS[tier].search, name: 'web_search', max_uses: budget.searches, blocked_domains: BLOCKED },
+            { type: TOOL_TIERS[tier].fetch, name: 'web_fetch', max_uses: budget.fetches, max_content_tokens: 8000 },
           ],
         }),
       });
@@ -667,7 +667,7 @@ async function callClaude(apiKey: string, model: string, prompt: string, baseUrl
   return { text, tool: TOOL_TIERS[tier].search, ...total };
 }
 
-function extractJson(text: string): Record<string, unknown> {
+export function extractJson(text: string): Record<string, unknown> {
   const m = /<picks>([\s\S]*?)<\/picks>/.exec(text) ?? /(\{[\s\S]*"(?:picks|bands)"[\s\S]*\})/.exec(text);
   if (!m) throw new Error('Claude finished without a picks list');
   try {
@@ -682,6 +682,26 @@ export interface Considered {
   date: string | null;
   decision: 'picked' | 'passed';
   reason: string;
+}
+
+/** Claude's raw picks list, cleaned and clipped. */
+export function parsePicks(list: unknown): WeeklyPick[] {
+  return (Array.isArray(list) ? list : [])
+    .filter((p): p is Record<string, unknown> => !!p && typeof p === 'object')
+    .map((p) => ({
+      kind: (p.kind === 'new_artist' ? 'new_artist' : p.kind === 'history' ? 'history' : 'show') as WeeklyPick['kind'],
+      artist: String(p.artist ?? '').slice(0, 120),
+      date: typeof p.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.date) ? p.date : null,
+      venue: p.venue ? String(p.venue).slice(0, 200) : null,
+      highlight: p.highlight ? String(p.highlight).slice(0, 120) : null,
+      why: String(p.why ?? '').slice(0, 600),
+      links: (Array.isArray(p.links) ? p.links : []).map(String).filter((l) => /^https?:\/\//.test(l)).slice(0, 5),
+      caveats: p.caveats ? String(p.caveats).slice(0, 400) : null,
+      segment: Array.isArray(p.segment)
+        ? p.segment.map((x) => String(x).slice(0, 120)).filter(Boolean).slice(0, 6)
+        : null,
+    }))
+    .filter((p) => p.artist);
 }
 
 export async function curate(
@@ -707,22 +727,7 @@ export async function curate(
       decision: c.decision === 'picked' ? 'picked' : 'passed',
       reason: String(c.reason ?? '').slice(0, 200),
     }));
-  const picks: WeeklyPick[] = (parsed.picks ?? [])
-    .filter((p): p is Record<string, unknown> => !!p && typeof p === 'object')
-    .map((p) => ({
-      kind: (p.kind === 'new_artist' ? 'new_artist' : p.kind === 'history' ? 'history' : 'show') as WeeklyPick['kind'],
-      artist: String(p.artist ?? '').slice(0, 120),
-      date: typeof p.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.date) ? p.date : null,
-      venue: p.venue ? String(p.venue).slice(0, 200) : null,
-      highlight: p.highlight ? String(p.highlight).slice(0, 120) : null,
-      why: String(p.why ?? '').slice(0, 600),
-      links: (Array.isArray(p.links) ? p.links : []).map(String).filter((l) => /^https?:\/\//.test(l)).slice(0, 5),
-      caveats: p.caveats ? String(p.caveats).slice(0, 400) : null,
-      segment: Array.isArray(p.segment)
-        ? p.segment.map((x) => String(x).slice(0, 120)).filter(Boolean).slice(0, 6)
-        : null,
-    }))
-    .filter((p) => p.artist);
+  const picks = parsePicks(parsed.picks);
   const dropped: Dropped[] = [];
   const kept = enforce(picks, cfg, at, dropped, already, taped);
   return { picks: kept, dropped, considered, raw: text.slice(0, 20000), tool, ...total };
