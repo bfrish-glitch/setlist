@@ -14,6 +14,10 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       ANTHROPIC_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       YOUTUBE_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+      PROBE_NUGS_EMAIL: ${{ secrets.NUGS_EMAIL }}
+      PROBE_NUGS_PASSWORD: ${{ secrets.NUGS_PASSWORD }}
+      PROBE_LP_EMAIL: ${{ secrets.LIVEPHISH_EMAIL }}
+      PROBE_LP_PASSWORD: ${{ secrets.LIVEPHISH_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -38,3 +42,17 @@ jobs:
         if: env.YOUTUBE_KEY != ''
         working-directory: worker
         run: printf '%s' "$YOUTUBE_KEY" | npx wrangler secret put YOUTUBE_API_KEY
+      # Accounts for the daily nugs / LivePhish health probe (playback check).
+      # Skipped until the repo secrets exist; the probe then checks only what needs no sign-in.
+      - name: Set nugs probe account
+        if: env.PROBE_NUGS_EMAIL != '' && env.PROBE_NUGS_PASSWORD != ''
+        working-directory: worker
+        run: |
+          printf '%s' "$PROBE_NUGS_EMAIL" | npx wrangler secret put NUGS_EMAIL
+          printf '%s' "$PROBE_NUGS_PASSWORD" | npx wrangler secret put NUGS_PASSWORD
+      - name: Set LivePhish probe account
+        if: env.PROBE_LP_EMAIL != '' && env.PROBE_LP_PASSWORD != ''
+        working-directory: worker
+        run: |
+          printf '%s' "$PROBE_LP_EMAIL" | npx wrangler secret put LIVEPHISH_EMAIL
+          printf '%s' "$PROBE_LP_PASSWORD" | npx wrangler secret put LIVEPHISH_PASSWORD

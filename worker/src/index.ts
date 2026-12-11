@@ -173,13 +173,13 @@ async function tokenCall(body: Record<string, string>): Promise<TokenOut> {
   return { access_token: j.access_token, refresh_token: j.refresh_token, expires_in: Number(j.expires_in ?? 3600) };
 }
 
-async function login(body: { email?: string; password?: string }) {
+export async function login(body: { email?: string; password?: string }) {
   if (!body.email || !body.password) throw new HttpError(400, 'Email and password required');
   // The password passes through to nugs and is never stored or logged here.
   return tokenCall({ grant_type: 'password', username: body.email, password: body.password, scope: SCOPE });
 }
 
-async function refresh(body: { refresh_token?: string }) {
+export async function refresh(body: { refresh_token?: string }) {
   if (!body.refresh_token) throw new HttpError(400, 'Missing refresh_token');
   return tokenCall({ grant_type: 'refresh_token', refresh_token: body.refresh_token });
 }
@@ -207,7 +207,7 @@ function stamp(s: unknown) {
   return String(Date.UTC(+m[3], +m[1] - 1, +m[2], +m[4], +m[5], +m[6]) / 1000);
 }
 
-async function me(token: string) {
+export async function me(token: string) {
   const [user, sub] = await Promise.all([
     nugsGet(token, `${AUTH}/connect/userinfo`),
     nugsGet(token, SUBS).catch(() => null),
@@ -271,7 +271,7 @@ function collect(node: unknown, pick: (o: Record<string, any>) => boolean, out: 
   return out;
 }
 
-async function search(token: string, q: string) {
+export async function search(token: string, q: string) {
   if (q.trim().length < 2) return { artists: [], shows: [] };
   const r = await catalog(token, { method: 'catalog.search', searchStr: q.trim() });
   const groups = (r.catalogSearchTypeContainers ?? []) as Record<string, any>[];
@@ -293,7 +293,7 @@ async function search(token: string, q: string) {
   return { artists: [...artists.values()].slice(0, 10), shows: [...shows.values()].slice(0, 40) };
 }
 
-async function artistShows(token: string, artistId: string, offset: number) {
+export async function artistShows(token: string, artistId: string, offset: number) {
   const r = await catalog(token, {
     method: 'catalog.containersAll',
     artistList: artistId,
@@ -308,7 +308,7 @@ async function artistShows(token: string, artistId: string, offset: number) {
   return { shows: containers.map(normShow), total: Number(r.totalMatchedRecords ?? containers.length) };
 }
 
-async function show(token: string, id: string) {
+export async function show(token: string, id: string) {
   const c = await catalog(token, { method: 'catalog.container', containerID: id, vdisp: '1' });
   const songs = ((c.songs ?? []) as Record<string, any>[]).map((s) => ({
     trackId: String(s.trackID),
@@ -328,7 +328,7 @@ const PLAYABLE = [
   { marker: '.aac150/', format: 'AAC' },
 ];
 
-async function stream(token: string, p: URLSearchParams) {
+export async function stream(token: string, p: URLSearchParams) {
   const base: Record<string, string> = { app: '1' };
   for (const k of ['trackID', 'subscriptionID', 'subCostplanIDAccessList', 'nn_userID', 'startDateStamp', 'endDateStamp']) {
     const v = p.get(k);

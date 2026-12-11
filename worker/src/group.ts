@@ -12,6 +12,7 @@ import {
 } from './weekly';
 import { buildTaste, discoveryTasteText, tasteText, type ReactionRow } from './taste';
 import { candidatesText, gatherCandidates, normName, tapesUnavailable, type Candidates } from './candidates';
+import { healthMessage, probeLivePhish, probeNugs, type ProbeResult, type ProbeTokens } from './health';
 import { generateVapid, sendPush, type VapidKeys } from './push';
 import { DEFAULT_MOOD, cleanMood, moodMix, moodTasteText, type MoodConfig } from './mood';
 
@@ -33,7 +34,21 @@ export interface GroupEnv {
   ANTHROPIC_BASE_URL?: string;
   /** Owner recovery key: the owner sets it in the Cloudflare dashboard if every device is signed out. */
   RECOVERY_KEY?: string;
+  /** A nugs / LivePhish account for the daily health probe. Without them it skips the playback check. */
+  NUGS_EMAIL?: string;
+  NUGS_PASSWORD?: string;
+  LIVEPHISH_EMAIL?: string;
+  LIVEPHISH_PASSWORD?: string;
 }
+
+/** The daily nugs / LivePhish check runs at 14:00 UTC (morning in the US). */
+const HEALTH_HOUR_UTC = 14;
+const nextHealthAt = (from = Date.now()) => {
+  const d = new Date(from);
+  d.setUTCHours(HEALTH_HOUR_UTC, 0, 0, 0);
+  if (d.getTime() <= from) d.setUTCDate(d.getUTCDate() + 1);
+  return d.getTime();
+};
 
 /**
  * The friends group: members, invite link and shared playlists.
@@ -155,6 +170,7 @@ export class Group extends DurableObject<GroupEnv> {
 
   async fetch(req: Request): Promise<Response> {
     this.migrate();
+    await this.ensureHealthSchedule();
     const url = new URL(req.url);
     const path = url.pathname.replace(/^\/api/, '');
     try {
@@ -210,6 +226,14 @@ export class Group extends DurableObject<GroupEnv> {
       return this.meInfo(me);
     }
 
+    if (path === '/health' || path === '/health/run') {
+      if (me.role !== 'owner') throw new ApiError(403, 'Only the group owner can see source health');
+      if (method === 'POST' && path === '/health/run') {
+        this.setMeta('health_next', String(now()));
+        await this.schedule();
+      }
+      return this.healthInfo();
+    }
     if (method === 'GET' && path === '/weekly') return this.weeklyInfo(me);
     if (method === 'POST' && path === '/weekly/config') {
       if (me.role !== 'owner') throw new ApiError(403, 'Only the group owner can change the weekly picks');
@@ -888,6 +912,7 @@ export class Group extends DurableObject<GroupEnv> {
       this.queuedMood() ? Date.now() + 500 : null,
       this.nextFor('weekly'),
       this.nextFor('discovery'),
+      this.getMeta('health_next') ? Math.max(Number(this.getMeta('health_next')), Date.now() + 1000) : null,
     ].filter(
       (t): t is number => t != null,
     );
@@ -1081,13 +1106,63 @@ export class Group extends DurableObject<GroupEnv> {
       const t = this.nextFor(k, Date.now() - 10 * 60000);
       if (t != null && t <= Date.now() + 60000) due.add(k);
     }
-    if (this.env.ANTHROPIC_API_KEY && !this.runningRun()) {
+    // One job per alarm (each alarm has its own outbound-request budget): weekly runs first,
+    // then a queued mood mix, then the daily health probe. Whatever waits stays due for the next alarm.
+    const canRun = !!this.env.ANTHROPIC_API_KEY && !this.runningRun();
+    const mood = canRun && !due.size ? this.queuedMood() : null;
+    if (canRun && due.size) {
       for (const k of due) await this.runOne(k, manual.includes(k) ? 'manual' : 'weekly');
-      // Mood mixes wait behind the weekly runs, one per alarm (each alarm has its own outbound-request budget).
-      const mood = due.size ? null : this.queuedMood();
-      if (mood) await this.runMood(mood.id);
+    } else if (mood) {
+      await this.runMood(mood.id);
+    } else if (Number(this.getMeta('health_next') ?? Infinity) <= Date.now() + 60000) {
+      await this.runHealth();
     }
     await this.schedule();
+  }
+
+  /* ---- nugs / LivePhish health probe ---------------------------------- */
+
+  private healthScheduled = false;
+  /** Start the daily probe on a group that predates it (the alarm may not be set at all). */
+  private async ensureHealthSchedule() {
+    if (this.healthScheduled) return;
+    this.healthScheduled = true;
+    if (this.getMeta('health_next')) return;
+    this.setMeta('health_next', String(nextHealthAt()));
+    await this.schedule();
+  }
+
+  private healthResults(): Partial<Record<'nugs' | 'livephish', ProbeResult>> {
+    return JSON.parse(this.getMeta('health_results') ?? '{}');
+  }
+
+  private healthInfo() {
+    return { results: this.healthResults(), next: Number(this.getMeta('health_next') ?? 0) || null };
+  }
+
+  private async runHealth() {
+    // Set the next day first, so a crash mid-probe can't loop the alarm.
+    this.setMeta('health_next', String(nextHealthAt()));
+    const prev = this.healthResults();
+    const toks: Record<string, ProbeTokens | null> = JSON.parse(this.getMeta('health_tokens') ?? '{}');
+    const nugsCreds = { email: this.env.NUGS_EMAIL, password: this.env.NUGS_PASSWORD };
+    const lpCreds = { email: this.env.LIVEPHISH_EMAIL, password: this.env.LIVEPHISH_PASSWORD };
+    let nugs = await probeNugs(nugsCreds, toks.nugs ?? null);
+    let lp = await probeLivePhish(lpCreds, toks.livephish ?? null);
+    // One retry after a pause, so a network blip doesn't page anyone. Both tries fit the alarm's request budget.
+    if (!nugs.result.ok || !lp.result.ok) {
+      await new Promise((r) => setTimeout(r, 30000));
+      if (!nugs.result.ok) nugs = await probeNugs(nugsCreds, nugs.tokens);
+      if (!lp.result.ok) lp = await probeLivePhish(lpCreds, lp.tokens);
+    }
+    this.setMeta('health_tokens', JSON.stringify({ nugs: nugs.tokens, livephish: lp.tokens }));
+    this.setMeta('health_results', JSON.stringify({ nugs: nugs.result, livephish: lp.result }));
+    const owner = this.ownerId();
+    if (!owner) return;
+    for (const r of [nugs.result, lp.result]) {
+      const m = healthMessage(prev[r.service] ?? null, r);
+      if (m) await this.notify({ ...m, tag: `health-${r.service}` }, { only: owner }).catch(() => 0);
+    }
   }
 
   private async runOne(kind: RunKind, trigger: string) {
